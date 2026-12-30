@@ -1,6 +1,6 @@
 # Engine Hook Enhanced: downloads
 
-**Update 3.2, new files from 30 December, with mods and DLC folder and default DLC entitlements built in. A test version.** NVIDIA builds of EngineHook 3.2 Enhanced.
+**Update 3.2, new files from 30 December, with mods and DLC folder and default DLC entitlements built in. Latest build adds tree LOD/streaming patches, Sharper HUD, Frame maker NVIDIA DLSS choice and launcher updates. A test version.** NVIDIA builds of EngineHook 3.2 Enhanced.
 
 | File | Processor |
 |---|---|
