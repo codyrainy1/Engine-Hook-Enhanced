@@ -11,5 +11,6 @@
 
 Not sure? Take AVX2. A build for a newer processor than yours closes without a message.
 
-Copy the files into an EngineHook 3.2 folder, which has the DLLs they need, and run the `Start-RR` file that came with it.
+Complete packages: unpack the whole folder, run `GET-FILES.cmd` for DLSS and Ray Reconstruction, then `enginehook.exe`.
+`gdeflate-unavailable` or `storage-unavailable`: you have the first packages, without the DLLs. Take these.
 NVIDIA's files and game files are not included. Source: branch `main`. Licence: GPL-3.0-or-later; credits in NOTICE.
