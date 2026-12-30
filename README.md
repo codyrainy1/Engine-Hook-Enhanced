@@ -1,6 +1,6 @@
 # Engine Hook Enhanced: downloads
 
-**Update 3.2, 30 December. A test version.** NVIDIA builds of EngineHook 3.2 Enhanced.
+**Update 3.2, new files from 30 December, late morning. A test version.** NVIDIA builds of EngineHook 3.2 Enhanced.
 
 | File | Processor |
 |---|---|
