@@ -175,8 +175,8 @@ pub struct PipelineObject {
     /// The host pipelines a bind has returned from, where the card needs them:
     /// `None` otherwise, which is all a bind reads.
     pub(crate) first_binds: super::first_bind::FirstBinds,
-    /// Original compute inputs for a rare Y dispatch above the desktop group limit.
-    pub(crate) tall: Option<Box<super::super::tall::Source>>,
+    /// Input retained for a compute dispatch with X and Y exchanged.
+    pub(crate) sideways: Option<super::super::Sideways>,
     /// Set once the masked variant has its telemetry name.
     #[cfg(feature = "telemetry")]
     pub(crate) masked_named: std::sync::atomic::AtomicBool,
@@ -249,7 +249,7 @@ impl PipelineObject {
             prepared: std::sync::atomic::AtomicBool::new(false),
             variants_used: std::sync::atomic::AtomicU8::new(0),
             first_binds: super::first_bind::FirstBinds::of_card(),
-            tall: None,
+            sideways: None,
             #[cfg(feature = "telemetry")]
             masked_named: std::sync::atomic::AtomicBool::new(false),
             programs: crate::measure::gpu_trail::Programs::default(),
@@ -293,6 +293,12 @@ impl PipelineObject {
     /// The same object, of a pass the player can leave out (0: of none).
     pub fn with_part(mut self, part: u8) -> Self {
         self.part = part;
+        self
+    }
+
+    /// The same object with what its sideways form is made from.
+    pub(crate) fn with_sideways(mut self, sideways: Option<super::super::Sideways>) -> Self {
+        self.sideways = sideways;
         self
     }
 

@@ -1,6 +1,6 @@
-//! Dispatches of more than 65,535 groups along one axis.
-//! The existing wide X path goes to the driver unchanged. For tall Y
-//! columns each piece must see the original group and global thread IDs.
+//! Dispatches of more than 65,535 groups in x:
+//! every thread of every group runs
+//! once, with the group and thread ids of the one-dimensional dispatch.
 //!
 //! D3D12 names 65,535 as the most a dispatch may ask for, so what a larger count does is the
 //! driver's own. The WARP test shows that the shipped runtime hands a direct count on
@@ -8,6 +8,9 @@
 //! either is `the_card_runs_every_group_of_a_wide_dispatch`, ignored by default: by hand,
 //! with no game running,
 //! `cargo test -p enginehook-d3d12 --lib the_card_runs_every_group -- --ignored --nocapture`.
+//!
+//! The same question along y is `the_card_runs_every_group_of_a_dispatch_wide_in_y`. It is one of
+//! its own: a card may hold the count of x in 32 bits and the count of y in 16.
 
 use windows::Win32::Graphics::Direct3D::ID3DBlob;
 use windows::Win32::Graphics::Direct3D12::*;
@@ -29,16 +32,17 @@ const WAIT_MS: u32 = 20_000;
 /// Per group: how many threads ran, which ones (two words, each thread flips
 /// its own bit), and the group id's upper half with a bit for a thread id
 /// that does not follow from the group's. The masks and the comparison are
-/// what a compiler that believes in 65,535 groups would fold.
+/// what a compiler that believes in 65,535 groups would fold. `AXIS` is the
+/// wide axis, `OTHER` the other one of x and y, `THREADS` 64 along the wide one.
 const SOURCE: &str = "
 RWByteAddressBuffer seen : register(u0);
-[numthreads(64, 1, 1)]
+[numthreads(THREADS)]
 void main(uint3 g : SV_GroupID, uint3 t : SV_DispatchThreadID, uint i : SV_GroupIndex) {
-    uint at = g.x * 16, ignored;
+    uint at = g.AXIS * 16, ignored;
     seen.InterlockedAdd(at, 1, ignored);
     seen.InterlockedXor(at + 4 + 4 * (i >> 5), 1u << (i & 31), ignored);
-    bool wrong = t.x != g.x * 64 + i || (t.x >> 6) != (g.x & 0xFFFFFF) || g.y != 0 || g.z != 0;
-    uint high = g.x > 0xFFFF ? g.x >> 16 : 0;
+    bool wrong = t.AXIS != g.AXIS * 64 + i || (t.AXIS >> 6) != (g.AXIS & 0xFFFFFF) || g.OTHER != 0 || g.z != 0;
+    uint high = g.AXIS > 0xFFFF ? g.AXIS >> 16 : 0;
     seen.InterlockedMax(at + 12, high | (wrong ? 0x80000000u : 0), ignored);
 }";
 
@@ -46,30 +50,51 @@ void main(uint3 g : SV_GroupID, uint3 t : SV_DispatchThreadID, uint i : SV_Group
 enum How {
     Direct,
     Indirect,
-    Tall,
-    TwoRows,
+}
+
+/// The axis a dispatch is wide in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Axis {
+    X,
+    Y,
+}
+
+impl Axis {
+    fn source(self) -> String {
+        let (axis, other, threads) = match self {
+            Axis::X => ("x", "y", "64, 1, 1"),
+            Axis::Y => ("y", "x", "1, 64, 1"),
+        };
+        SOURCE.replace("AXIS", axis).replace("OTHER", other).replace("THREADS", threads)
+    }
+
+    fn groups(self, wide: u32) -> [u32; 3] {
+        match self {
+            Axis::X => [wide, 1, 1],
+            Axis::Y => [1, wide, 1],
+        }
+    }
 }
 
 struct Rig {
+    axis: Axis,
     device: ID3D12Device,
     root: ID3D12RootSignature,
     pipeline: ID3D12PipelineState,
     signature: ID3D12CommandSignature,
-    shifted: Vec<ID3D12PipelineState>,
 }
 
 impl Rig {
-    fn on(device: ID3D12Device) -> Self {
+    fn on(device: ID3D12Device, axis: Axis) -> Self {
         let dxc = compiler::find_dxc().expect("the pinned dxc (docs/building.md)");
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wide.hlsl");
-        std::fs::write(&path, SOURCE).unwrap();
-        // The compute stage's code in the table.
+        std::fs::write(&path, axis.source()).unwrap();
         let code = compiler::compile(&dxc, &path, "cs_6_6", &dir.path().join("wide.dxil")).unwrap();
-        Self::with_program(device, &code, 0)
+        Self::with_program(device, axis, &code, 0)
     }
 
-    fn with_program(device: ID3D12Device, code: &[u8], space: u32) -> Self {
+    fn with_program(device: ID3D12Device, axis: Axis, code: &[u8], space: u32) -> Self {
         let parameter = D3D12_ROOT_PARAMETER {
             ParameterType: D3D12_ROOT_PARAMETER_TYPE_UAV,
             Anonymous: D3D12_ROOT_PARAMETER_0 {
@@ -97,14 +122,15 @@ impl Rig {
                 .unwrap();
             let mut signature: Option<ID3D12CommandSignature> = None;
             device.CreateCommandSignature(&command, None, &mut signature).unwrap();
-            Rig { signature: signature.unwrap(), root, pipeline, device, shifted: Vec::new() }
+            Rig { axis, signature: signature.unwrap(), root, pipeline, device }
         }
     }
 
-    /// The four words of every group of a dispatch of `x` groups, and of the
+    /// The four words of every group of a dispatch of `x` groups along the axis, and of the
     /// [`GUARD`] groups after them.
     fn run(&self, x: u32, how: How, kind: D3D12_COMMAND_LIST_TYPE) -> Vec<[u32; 4]> {
         let count = (x + GUARD) as usize;
+        let groups = self.axis.groups(x);
         let bytes = count as u64 * 16;
         let buffer = |heap, state, bytes, flags| committed_buffer(&self.device, heap, state, bytes, flags).unwrap();
         let none = D3D12_RESOURCE_FLAG_NONE;
@@ -130,7 +156,7 @@ impl Rig {
         unsafe {
             let mut at = std::ptr::null_mut();
             arguments.Map(0, None, Some(&mut at)).unwrap();
-            at.cast::<[u32; 3]>().write([x, 1, 1]);
+            at.cast::<[u32; 3]>().write(groups);
             arguments.Unmap(0, None);
             zeros.Map(0, None, Some(&mut at)).unwrap();
             std::ptr::write_bytes(at.cast::<u8>(), 0, bytes as usize);
@@ -144,16 +170,7 @@ impl Rig {
             list.SetComputeRootSignature(&self.root);
             list.SetComputeRootUnorderedAccessView(0, seen.GetGPUVirtualAddress());
             match how {
-                How::TwoRows => list.Dispatch(1, 2, 1),
-                How::Tall => {
-                    // The rig allocates by group count. Only the Y test uses four
-                    // separate word stores per group instead of the X atomics.
-                    let height = x;
-                    let count = (height.div_ceil(MAX_GROUPS_PER_DIMENSION) - 1) as usize;
-                    let parts: Vec<_> = self.shifted[..count].iter().collect();
-                    crate::pipeline::tall::record_parts(&list, &self.pipeline, &parts, height);
-                }
-                How::Direct => list.Dispatch(x, 1, 1),
+                How::Direct => list.Dispatch(groups[0], groups[1], groups[2]),
                 How::Indirect => list.ExecuteIndirect(&self.signature, 1, &arguments, 0, None, 0),
             }
             list.ResourceBarrier(&[transition(D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE)]);
@@ -181,7 +198,7 @@ impl Rig {
             let g = g as u32;
             let expected = if g < x { [64, u32::MAX, u32::MAX, g >> 16] } else { [0; 4] };
             if words != expected {
-                return Err(format!("x={x} {how:?} queue={}: group {g} left {words:x?}, not {expected:x?}", kind.0));
+                return Err(format!("{:?}={x} {how:?} queue={}: group {g} left {words:x?}, not {expected:x?}", self.axis, kind.0));
             }
         }
         Ok(())
@@ -193,7 +210,7 @@ impl Rig {
             for (how, counts) in [(How::Direct, direct), (How::Indirect, indirect)] {
                 for &x in counts {
                     let answer = self.check(x, how, kind);
-                    println!("queue={} {how:?} x={x}: {}", kind.0, if answer.is_ok() { "every thread once" } else { "WRONG" });
+                    println!("queue={} {how:?} {:?}={x}: {}", kind.0, self.axis, if answer.is_ok() { "every thread once" } else { "WRONG" });
                     wrong.extend(answer.err());
                 }
             }
@@ -203,90 +220,31 @@ impl Rig {
 }
 
 #[test]
-fn tall_dispatch_preserves_the_truck_mission_ids() {
-    check_column(crate::texture::gpu_detile::tests::warp_device());
-}
-
-#[test]
-fn tall_dispatch_reads_the_original_address_before_applying_the_y_offset() {
+fn sideways_preserves_high_y_bits_and_the_address_at_heist_heights() {
     let device = crate::texture::gpu_detile::tests::warp_device();
-    let code = crate::pipeline::tall::overlapping_y_program();
-    let rig = Rig::with_program(device, &code, 1);
+    let code = crate::pipeline::sideways_tests::overlapping_y_program();
+    let rig = Rig::with_program(device, Axis::X, &code, 1);
     for kind in [D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_LIST_TYPE_COMPUTE] {
-        // Allocate the full legal range plus guard words. The erroneous add
-        // would write word 131072, also safely inside our test allocation.
-        let seen = rig.run(131_072 / 4, How::TwoRows, kind);
-        for (word, &value) in seen.iter().flatten().enumerate() {
-            let expected = match word {
-                131_071 => 65_535,
-                65_536 => 65_536,
-                _ => 0,
-            };
-            assert_eq!(value, expected, "word {word} on queue {}", kind.0);
-        }
-    }
-}
-
-enginehook_contract::test_card::card_test! {
-    because "Confirm that the native driver preserves rebased group and global thread IDs";
-    fn tall_dispatch_5070ti() {
-        check_column(enginehook_contract::test_card::card().shipped(env!("AGILITY_TEST_DIR")).device());
-    }
-}
-
-fn check_column(device: ID3D12Device) {
-    use crate::pipeline::tall::{LIMIT, test_column};
-    let mut rig = Rig::with_program(device, &test_column(0), 1);
-    // Include the reported heights from the player and the other airport report.
-    let heights = [
-        LIMIT, LIMIT + 1, 130_777, 2 * LIMIT, 2 * LIMIT + 1, 136_724, 140_559, 140_950, 5 * LIMIT + 1,
-    ];
-    for base in (LIMIT..*heights.iter().max().unwrap()).step_by(LIMIT as usize) {
-        let code = test_column(base);
-        // SAFETY: the root is held by the rig; the bytecode outlives the call.
-        let state = unsafe {
-            rig.device
-                .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
-                    pRootSignature: std::mem::transmute_copy(&rig.root),
-                    CS: D3D12_SHADER_BYTECODE {
-                        pShaderBytecode: code.as_ptr().cast(),
-                        BytecodeLength: code.len(),
-                    },
-                    ..Default::default()
-                })
-        }
-        .unwrap();
-        rig.shifted.push(state);
-    }
-    for kind in [
-        D3D12_COMMAND_LIST_TYPE_DIRECT,
-        D3D12_COMMAND_LIST_TYPE_COMPUTE,
-    ] {
-        for height in heights {
-            let result = rig.run(height, How::Tall, kind);
-            for (i, word) in result.iter().flatten().enumerate() {
-                let expected = if i < (4 * height) as usize {
-                    i as u32 + 1
+        for height in [65_535u32, 65_536, 65_537, 130_777, 136_724, 140_559, 140_950, 327_676] {
+            let seen = rig.run(height, How::Direct, kind);
+            // (Y | bit) + (Y & bit) == Y + bit. The second term keeps all
+            // destinations distinct even for groups whose bit 16 is set.
+            for (word, &value) in seen.iter().flatten().enumerate() {
+                let expected = if (65_536..65_536 + height as usize).contains(&word) {
+                    (word - 65_536) as u32 + 1
                 } else {
                     0
                 };
-                assert_eq!(
-                    *word, expected,
-                    "queue {} height {height}, thread {i}",
-                    kind.0
-                );
+                assert_eq!(value, expected, "queue {} height {height} word {word}", kind.0);
             }
-            println!(
-                "validated {} groups and {} guard groups on queue {}",
-                height, GUARD, kind.0
-            );
+            println!("validated {height} logical Y groups with one X dispatch on queue {}", kind.0);
         }
     }
 }
 
 #[test]
 fn the_shipped_runtime_hands_a_wide_dispatch_to_the_driver() {
-    let rig = Rig::on(crate::texture::gpu_detile::tests::warp_device());
+    let rig = Rig::on(crate::texture::gpu_detile::tests::warp_device(), Axis::X);
     let (limit, over) = (MAX_GROUPS_PER_DIMENSION, MAX_GROUPS_PER_DIMENSION + 1);
     let wrong = rig.check_all(&[1, limit, over, 230_400, MAX_WIDE_GROUPS], &[1, limit]);
     assert!(wrong.is_empty(), "{wrong:#?}");
@@ -297,11 +255,38 @@ because "the question is what this card and driver do with a wide count";
 /// The proof the wide slot rests on, for each card and driver that is to be
 /// trusted with it: the render sizes' counts and the largest accepted one.
 fn the_card_runs_every_group_of_a_wide_dispatch() {
-    let rig = Rig::on(enginehook_contract::test_card::card().shipped(env!("AGILITY_TEST_DIR")).device());
-    // One per 64 pixels at 1440p, 4K, 5K and 8K, and the bounds.
-    let counts =
-        [57_600, MAX_GROUPS_PER_DIMENSION, MAX_GROUPS_PER_DIMENSION + 1, 115_200, 129_600, 230_400, 518_400, MAX_WIDE_GROUPS];
+    let rig = Rig::on(enginehook_contract::test_card::card().shipped(env!("AGILITY_TEST_DIR")).device(), Axis::X);
+    // One per 64 pixels at 1440p, 4K, 5K and 8K, and the bounds; and the
+    // title's counts in y, which are recorded in x (`super::sideways`).
+    let counts = [
+        57_600,
+        MAX_GROUPS_PER_DIMENSION,
+        MAX_GROUPS_PER_DIMENSION + 1,
+        115_200,
+        129_600,
+        130_777,
+        136_724,
+        140_559,
+        140_950,
+        230_400,
+        327_676,
+        518_400,
+        MAX_WIDE_GROUPS,
+    ];
     let wrong = rig.check_all(&counts, &counts);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+}
+
+enginehook_contract::test_card::card_test! {
+because "the question is what this card and driver do with a wide count";
+/// The same along y, which the list does not count on: a card that runs these
+/// needs no sideways form. An RTX 5070 (driver 32.0.16.2147) ran no group at all
+/// from 65,536 on, on both queue kinds.
+fn the_card_runs_every_group_of_a_dispatch_wide_in_y() {
+    let rig = Rig::on(enginehook_contract::test_card::card().shipped(env!("AGILITY_TEST_DIR")).device(), Axis::Y);
+    let counts = [9_487, MAX_GROUPS_PER_DIMENSION, MAX_GROUPS_PER_DIMENSION + 1, 140_559, 140_950, MAX_WIDE_GROUPS];
+    let wrong = rig.check_all(&counts, &[]);
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 }

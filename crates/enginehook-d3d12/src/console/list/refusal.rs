@@ -104,7 +104,8 @@ pub(super) fn refuse_shape(this: This, offset: usize, shape: &str) -> HRESULT {
 /// `DispatchMesh` (`D3D12_CS_DISPATCH_MAX_THREAD_GROUPS_PER_DIMENSION`).
 pub(super) const MAX_GROUPS_PER_DIMENSION: u32 = 65_535;
 
-/// The most groups in x a direct `Dispatch` records. The console's counts are
+/// The most groups in x a direct `Dispatch` records, and in y of the title's
+/// ([`wide_in_y`]). The console's counts are
 /// 32 bits and the title asks for 230,400 at 5120x2880 and 518,400 at
 /// 7680x4320, over the 65,535 D3D12 names. That the card runs them as the
 /// console does is what `the_card_runs_every_group_of_a_wide_dispatch` tests,
@@ -129,6 +130,14 @@ pub(super) const fn wide_in_x(x: u32, y: u32, z: u32) -> bool {
     x <= MAX_WIDE_GROUPS && !groups_over_limit(0, y, z)
 }
 
+/// Whether a compute dispatch over the per-dimension limit is wide in y
+/// alone, so that it is wide in x alone when the two change places
+/// ([`super::sideways`]). Asked only after [`groups_over_limit`].
+#[inline(always)]
+pub(super) const fn wide_in_y(x: u32, y: u32, z: u32) -> bool {
+    x <= MAX_GROUPS_PER_DIMENSION && wide_in_x(y, x, z)
+}
+
 /// [`groups_over_limit`] plus the mesh total.
 #[inline(always)]
 pub(super) const fn mesh_groups_over_limit(x: u32, y: u32, z: u32) -> bool {
@@ -137,18 +146,22 @@ pub(super) const fn mesh_groups_over_limit(x: u32, y: u32, z: u32) -> bool {
 
 /// A direct dispatch past the group limits: what the host call would do is
 /// not known, so the list is faulted and the run stops under
-/// `dispatch-groups-over-limit` with the counts.
+/// `dispatch-groups-over-limit` with the counts and the bound pipeline's
+/// programs, so the log alone says whose dispatch it was.
 #[cold]
 #[inline(never)]
 pub(super) fn refuse_groups(this: This, offset: usize, [x, y, z]: [u32; 3]) -> HRESULT {
     fault(this);
-    DRAW_REFUSALS.refuse(|| groups_fields(offset, [x, y, z]));
+    let programs = this_ref(this).map(|list| list.draw.programs()).unwrap_or_default();
+    DRAW_REFUSALS.refuse(|| groups_fields(offset, [x, y, z], programs));
     object::E_NOTIMPL
 }
 
 /// The fields of the `dispatch-groups-over-limit` stop.
-pub(super) fn groups_fields(offset: usize, [x, y, z]: [u32; 3]) -> String {
-    format!("slot={offset:#x} shape=dispatch-groups-over-limit x={x} y={y} z={z}")
+pub(super) fn groups_fields(offset: usize, [x, y, z]: [u32; 3], programs: crate::measure::gpu_trail::Programs) -> String {
+    let mut fields = format!("slot={offset:#x} shape=dispatch-groups-over-limit x={x} y={y} z={z} programs=");
+    programs.write(&mut fields);
+    fields
 }
 
 /// A table bind whose engine handle has no host mapping: [`refuse_shape`]

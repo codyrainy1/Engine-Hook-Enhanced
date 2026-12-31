@@ -6,6 +6,7 @@ use crate::clean::{
     Access, AccessId, Address, At, Binding, Body, Bound, Class, Clean, Compare, Def, Element, FloatMode, Input, Interface, Interpolation,
     Join, Offset, Op, Parameter, Place, Resource, ResourceId, Scalar, Semantic, Shape, Stage, Stmt, Ty, Value, What,
 };
+use crate::edit::replace;
 use crate::hash::Map as HashMap;
 
 /// The root constant with the four bits of [`PixelForm::quad_mask`], as the root
@@ -21,6 +22,10 @@ pub enum Form<'a> {
     Plain,
     Pixel(PixelForm),
     Mesh(MeshForm<'a>),
+    /// A compute program for a dispatch whose groups in x and in y changed
+    /// places: `Dispatch(y, x, z)` of it does what `Dispatch(x, y, z)` of the
+    /// plain one does.
+    Sideways,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -76,7 +81,42 @@ pub(super) fn make(p: &mut Clean, form: &Form, early: bool) -> Result<(), &'stat
             }
             if form.limited { limit_groups(p) } else { Ok(()) }
         }
+        (Form::Sideways, Stage::Compute { threads }) => {
+            sideways(p, threads);
+            Ok(())
+        }
         _ => Err("a form of another stage"),
+    }
+}
+
+/// The group's numbers in x and in y change places, and nothing else: a group
+/// keeps its threads and their places in it. A thread's number in the dispatch
+/// is said by its group's first, for D3D12 would make it of the wrong one.
+fn sideways(p: &mut Clean, threads: [u32; 3]) {
+    let asked: Vec<(Value, u8)> = (0..p.values.len() as u32)
+        .map(Value)
+        .filter_map(|v| if let Op::Input(Input::DispatchThread(c @ (0 | 1))) = p.def(v).op { Some((v, c)) } else { None })
+        .collect();
+    let mut l = Lines { p, lines: Vec::new() };
+    let mut own = [None; 2];
+    for &(_, c) in &asked {
+        let c = usize::from(c);
+        if own[c].is_none() {
+            let group = l.add(Op::Input(Input::GroupId(c as u8)), Ty::U32, &[], true);
+            let count = l.u32(threads[c]);
+            let first = l.make(Op::IntMul, Ty::U32, &[group, count]);
+            let place = l.add(Op::Input(Input::ThreadInGroup(c as u8)), Ty::U32, &[], false);
+            own[c] = Some(l.make(Op::IntAdd, Ty::U32, &[first, place]));
+        }
+    }
+    let lines = std::mem::take(&mut l.lines);
+    let of: HashMap<Value, Value> = asked.iter().filter_map(|&(v, c)| Some((v, own[usize::from(c)]?))).collect();
+    replace(p, |v| of.get(&v).copied());
+    p.bodies[p.main.0 as usize].splice(0..0, lines);
+    for d in &mut p.values {
+        if let Op::Input(Input::GroupId(c @ (0 | 1))) = &mut d.op {
+            *c ^= 1;
+        }
     }
 }
 

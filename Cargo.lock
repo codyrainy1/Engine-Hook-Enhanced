@@ -281,6 +281,7 @@ dependencies = [
  "enginehook-contract",
  "enginehook-core",
  "enginehook-decompiler",
+ "enginehook-game",
  "enginehook-host",
  "enginehook-pads",
  "enginehook-seam",

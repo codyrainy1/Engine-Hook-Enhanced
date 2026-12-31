@@ -135,3 +135,81 @@ fn a_group_past_the_limit_does_nothing() {
     assert!(p.def(says_at).args[..2].iter().all(|&n| matches!(p.def(n).op, Op::Join(_))));
     assert!(matches!(main[says + 1..], [Stmt::If { .. }]));
 }
+
+/// Each thread writes all it knows of its place, at a slot that the title's own
+/// numbers name.
+fn says_its_place(threads: [u32; 3], groups: [u32; 3]) -> Clean {
+    use crate::build::{Build, bytes, entry, whole};
+    let mut b = Build::new(threads);
+    let out = b.resource(Class::Write, Shape::Bytes, entry(0));
+    let group = [0, 1, 2].map(|c| b.input(Input::GroupId(c), Ty::U32));
+    let thread = [0, 1, 2].map(|c| b.input(Input::DispatchThread(c), Ty::U32));
+    let place = [0, 1, 2].map(|c| b.input(Input::ThreadInGroup(c), Ty::U32));
+    let index = b.input(Input::GroupIndex, Ty::U32);
+    let [across, down] = [0, 1].map(|c| b.u32(threads[c] * groups[c]));
+    let plane = b.make(Op::IntMul, Ty::U32, &[thread[2], down]);
+    let row = b.make(Op::IntAdd, Ty::U32, &[plane, thread[1]]);
+    let before = b.make(Op::IntMul, Ty::U32, &[row, across]);
+    let slot = b.make(Op::IntAdd, Ty::U32, &[before, thread[0]]);
+    let size = b.u32(40);
+    let at = b.make(Op::IntMul, Ty::U32, &[slot, size]);
+    let one = b.u32(1);
+    let seen = b.make(Op::IntAdd, Ty::U32, &[index, one]);
+    for (n, v) in group.into_iter().chain(thread).chain(place).chain([seen]).enumerate() {
+        b.store(whole(out), bytes(at, 4 * n as u32), v);
+    }
+    b.finish()
+}
+
+#[test]
+fn a_sideways_program_does_the_same_with_the_groups_of_x_and_y_exchanged() {
+    use crate::run::{Memory, run};
+    for threads in [[64, 1, 1], [1, 8, 1], [8, 8, 1], [4, 2, 3], [1, 1, 1]] {
+        for groups @ [x, y, z] in [[1, 7, 1], [3, 5, 2], [4, 1, 1]] {
+            let p = says_its_place(threads, groups);
+            let words = 10 * threads.iter().chain(&groups).product::<u32>() as usize;
+            let after = |p: &Clean, groups| {
+                let mut memory = Memory { buffers: vec![vec![0; words]], ..Memory::default() };
+                run(p, groups, &mut memory).unwrap();
+                memory.buffers.remove(0)
+            };
+            let own = after(&p, groups);
+            assert!(own.chunks(10).all(|thread| thread[9] != 0), "every slot is written");
+            let mut turned = made(&p, Form::Sideways, false).unwrap();
+            assert_eq!(after(&turned, [y, x, z]), own, "{threads:?} {groups:?}");
+            if x != y {
+                assert_ne!(after(&p, [y, x, z]), own, "the plain program is another one there");
+            }
+            crate::improve::improve_with(&mut turned, crate::savings::Savings::ALL).unwrap();
+            assert_eq!(after(&turned, [y, x, z]), own, "{threads:?} {groups:?}, improved");
+        }
+    }
+}
+
+/// The title's y is D3D12's x there, whose numbers may stand past 65,535: no
+/// pass takes the upper half of one for 0.
+#[test]
+fn a_sideways_program_keeps_the_upper_half_of_a_wide_y() {
+    use crate::build::{Build, bytes, entry, whole};
+    use crate::run::{Memory, run};
+    let groups = 65_540;
+    let mut b = Build::new([1; 3]);
+    let out = b.resource(Class::Write, Shape::Bytes, entry(0));
+    let y = b.input(Input::DispatchThread(1), Ty::U32);
+    let [two, sixteen] = [2, 16].map(|k| b.u32(k));
+    let at = b.make(Op::ShiftLeft, Ty::U32, &[y, two]);
+    let high = b.make(Op::ShiftRight, Ty::U32, &[y, sixteen]);
+    let said = b.make(Op::IntAdd, Ty::U32, &[high, sixteen]);
+    b.store(whole(out), bytes(at, 0), said);
+    let mut p = made(&b.finish(), Form::Sideways, false).unwrap();
+    crate::improve::improve_with(&mut p, crate::savings::Savings::ALL).unwrap();
+    let mut memory = Memory { buffers: vec![vec![0; groups as usize]], ..Memory::default() };
+    run(&p, [groups, 1, 1], &mut memory).unwrap();
+    assert!((0..groups).zip(&memory.buffers[0]).all(|(y, &said)| said == (y >> 16) + 16));
+}
+
+#[test]
+fn only_a_compute_program_is_made_sideways() {
+    assert_eq!(made(&stages::killed(), Form::Sideways, true), Err("a form of another stage"));
+    assert_eq!(made(&stages::mesh(), Form::Sideways, true), Err("a form of another stage"));
+}

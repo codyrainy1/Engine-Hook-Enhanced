@@ -613,12 +613,10 @@ pub(super) extern "system" fn create_compute_pipeline_x(
     };
     #[cfg(feature = "telemetry")]
     let inputs = pipeline.inputs();
-    let mut object = PipelineObject::new(pipeline)
+    let object = PipelineObject::new(pipeline)
         .with_part(crate::leave_out::of(std::iter::once(plan.stage.bytes)))
-        .with_programs(crate::measure::gpu_trail::Programs::compute(pipeline_probe::stage_name(plan.stage.bytes)));
-    if plan.stage.needs_translation() {
-        object.tall = Some(Box::new(crate::pipeline::tall::Source::new(device.device(), &plan)));
-    }
+        .with_programs(crate::measure::gpu_trail::Programs::compute(pipeline_probe::stage_name(plan.stage.bytes)))
+        .with_sideways(crate::pipeline::Sideways::of(&plan));
     crate::streamline::raw::note_pipeline(device.device(), plan.stage.bytes, root_object.host(), object.host());
     #[cfg(feature = "telemetry")]
     let object = match crate::pipeline::measure::tuned_twin::of(device.device(), &plan) {

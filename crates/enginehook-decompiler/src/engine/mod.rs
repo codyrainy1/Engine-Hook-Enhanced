@@ -185,12 +185,29 @@ pub fn translate(request: &Request, writer: &mut Writer) -> Result<Answer, Stopp
     let mut p = read::clean(&native).map_err(Refused::from)?;
     leave_out(&mut p, Effects::from_bits(request.without.bits() & effects::drawn_by(request.container).bits()))?;
     let early = matches!(&native.stage, Record::Pixel(r) if r.early_order);
-    forms::make(&mut p, &request.form, early).map_err(|why| Stopped { name: "shader-form", why: why.into() })?;
+    // Enhanced's compute repairs match the original dispatch coordinates.
+    // In particular, water columns looks for DispatchThread on each axis.
+    // Keep those inputs until the repair finishes, then exchange coordinates
+    // for the physical call. Leave untuned programs on the upstream path.
+    let after_tuning = request.tune.is_some()
+        && matches!(request.form, Form::Sideways)
+        && matches!(p.stage, Stage::Compute { .. });
+    let make = |program: &mut Clean| {
+        forms::make(program, &request.form, early)
+            .map_err(|why| Stopped { name: "shader-form", why: why.into() })
+    };
+    if !after_tuning {
+        make(&mut p)?;
+    }
     too_many_outputs(&p, &request.form)?;
     improve::improve_with(&mut p, request.card.savings).map_err(Refused::from)?;
     if let Some(tune) = request.tune {
         tune(&mut p)?;
         checked(&p, "tuning").map_err(Refused::from)?;
+    }
+    if after_tuning {
+        make(&mut p)?;
+        checked(&p, "sideways").map_err(Refused::from)?;
     }
     write(&p, request.card, request.samplers, writer)
 }

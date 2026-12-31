@@ -349,8 +349,9 @@ fn native_ref<'a, T: Interface>(pointer: &'a This) -> Option<&'a T> {
 /// may dispatch). No call site on the five lists. The SDK slot
 /// is `void`; the `HRESULT` in `rax` is for the host's own tests and the title
 /// never reads it. More than 65,535 groups in x run as they are, up to the
-/// tested [`MAX_WIDE_GROUPS`]. Single tall columns in Y use legal pieces
-/// with rebased IDs. Other unsupported shapes still stop before submission.
+/// tested [`MAX_WIDE_GROUPS`]; as many in y run with x and y exchanged
+/// ([`super::sideways`]); any other count past the D3D12 limit is the named
+/// `dispatch-groups-over-limit` stop.
 pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) -> HRESULT {
     #[cfg(feature = "shader-capture")]
     if super::captured::begin(this) {
@@ -359,16 +360,7 @@ pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) -> HR
         return answer;
     }
     match recording_any(this) {
-        Ok(native) if groups_over_limit(x, y, z) && !wide_in_x(x, y, z) => {
-            let groups = [x, y, z];
-            if crate::pipeline::tall::supports(groups) {
-                match tall_column(this, native.raw(), y) {
-                    Ok(()) => return S_OK,
-                    Err(why) => tracing::error!(x, y, z, %why, "tall dispatch could not be recorded"),
-                }
-            }
-            refuse_groups(this, console_slot::DISPATCH, groups)
-        }
+        Ok(_) if groups_over_limit(x, y, z) && !wide_in_x(x, y, z) && !wide_in_y(x, y, z) => refuse_groups(this, console_slot::DISPATCH, [x, y, z]),
         Ok(native) => {
             if let Some(copy) = super::depth_copy::take() {
                 match super::depth_copy::record(this, &copy, [x, y, z]) {
@@ -377,10 +369,21 @@ pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) -> HR
                     Err(shape) => return refuse_with(this, console_slot::DISPATCH, &format!("{shape} {copy:?} groups={x}x{y}x{z}")),
                 }
             }
-            enginehook_telemetry::count_hot!(super::DISPATCHES);
             if !count_dispatch(this) {
                 return S_OK;
             }
+            let sideways = groups_over_limit(x, y, z) && wide_in_y(x, y, z);
+            // Enhanced's auxiliary raw-reflection shader has its own thread mapping.
+            // Never apply a swapped group count to a plain auxiliary shader.
+            if sideways && bound(this).is_some_and(|b| crate::streamline::raw::has_replay(b.pipeline_raw())) {
+                return refuse_shape(this, console_slot::DISPATCH, "dispatch-sideways-auxiliary");
+            }
+            let held = match sideways.then(|| super::sideways::bind(this, native.raw())).transpose() {
+                Ok(held) => held,
+                Err(shape) => return refuse_shape(this, console_slot::DISPATCH, shape),
+            };
+            let [x, y, z] = if held.is_some() { [y, x, z] } else { [x, y, z] };
+            enginehook_telemetry::count_hot!(super::DISPATCHES);
             #[cfg(feature = "telemetry")]
             super::unset_args::check(this, true);
             #[cfg(feature = "diagnostics")]
@@ -393,51 +396,15 @@ pub(super) extern "system" fn dispatch(this: This, x: u32, y: u32, z: u32) -> HR
             super::trail::step(this, native, crate::measure::gpu_trail::steps::Work::Dispatch([x, y, z]), None, record);
             #[cfg(not(feature = "diagnostics"))]
             record();
-            // SAFETY: the open list, right behind the title's dispatch; plain
-            // group counts.
-            follow_raw(this, native.raw(), &|list| unsafe { list.Dispatch(x, y, z) });
+            drop(held);
+            if !sideways {
+                // SAFETY: the original compute pipeline and its arguments are still bound.
+                follow_raw(this, native.raw(), &|list| unsafe { list.Dispatch(x, y, z) });
+            }
             S_OK
         }
         Err(answer) => answer,
     }
-}
-
-/// No change to the ordinary dispatch fast path. Refuse a foreign PSO or
-/// an auxiliary pass that would require a different rebased shader.
-#[cold]
-fn tall_column(
-    this: This,
-    native: &windows::Win32::Graphics::Direct3D12::ID3D12GraphicsCommandList,
-    y: u32,
-) -> std::result::Result<(), String> {
-    use crate::pipeline::tall;
-    const _: () = assert!(tall::LIMIT == MAX_GROUPS_PER_DIMENSION && tall::MAX == MAX_WIDE_GROUPS);
-    let object = this_ref(this)
-        .and_then(|list| list.draw.bound())
-        .ok_or("no bound compute program")?;
-    let pso = object.host();
-    let raw = pso.as_raw() as usize;
-    if bound(this).is_none_or(|state| state.pipeline_raw() != raw) {
-        return Err("bound program differs".into());
-    }
-    if super::depth_copy::take().is_some() || crate::streamline::raw::has_replay(raw) {
-        return Err("auxiliary pass".into());
-    }
-    let source = object.tall.as_ref().ok_or("no compute source")?;
-    if !count_dispatch(this) {
-        return Ok(());
-    }
-    source.record(native, pso, y)?;
-    enginehook_telemetry::count_hot!(super::DISPATCHES);
-    static FIRST: std::sync::Once = std::sync::Once::new();
-    FIRST.call_once(|| {
-        tracing::info!(
-            y,
-            pieces = y.div_ceil(tall::LIMIT),
-            "tall dispatch: recorded all groups with rebased Y"
-        )
-    });
-    Ok(())
 }
 
 /// The offsets of a buffer copy in the resources that hold the buffers: the

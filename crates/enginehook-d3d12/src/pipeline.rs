@@ -722,7 +722,6 @@ pub struct Pipeline {
 }
 
 pub mod make;
-pub(crate) mod tall;
 mod stage;
 pub(crate) mod variant;
 pub mod prepare;
@@ -740,6 +739,7 @@ pub use make::derived_root::{derive_root_signature, NO_WORDS_PARAM};
 pub use make::table_cbv_param::TableCbvParams;
 pub use variant::mask_param::{append_mask_param, NO_MASK_PARAM};
 pub use variant::limited::LimitedVariant;
+pub(crate) use variant::sideways::{ABSENT as SIDEWAYS_ABSENT, Sideways};
 pub use variant::limited::COUNTERS as LIMITED_COUNTERS;
 pub use variant::mesh_limit_param::{append_mesh_limit_param, NO_MESH_LIMIT_PARAM};
 pub use variant::masked_job::Failed as MaskedFailed;
@@ -789,3 +789,6 @@ pub use make::objects::COUNTERS as OBJECT_COUNTERS;
 use make::check::*;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(crate) mod sideways_tests;

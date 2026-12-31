@@ -227,6 +227,9 @@ fn a_tuning_turned_on_moves_the_names_of_its_own_programs_alone() {
     assert_eq!(waiting, ["moving-light", "sun-march", "step-reads-cloud", "step-reads-clear", "raw-rays", "hair-strands", "hair-blur", "sun-steady"]);
     // The march's thirty-two programs and the two behind it, the one of the raw rays that has no
     // other row, two of the hair and two of the sun's shadows.
+    for hair in ["hair-strands", "hair-blur"] {
+        assert_eq!(tuning::programs().filter(|(name, _)| *name == hair).count(), 1);
+    }
     let moved = (34 + 1 + 2 + 2) * stage_key::source_keys([0; 32]).count();
     assert_eq!(own.versions.len() + moved, rows(&|_| Some(true)).versions.len());
 }

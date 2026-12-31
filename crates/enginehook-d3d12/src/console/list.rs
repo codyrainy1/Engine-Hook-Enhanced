@@ -317,6 +317,7 @@ use arena_cpu::{arena_cpu, arena_cpu_vertex};
 mod sync;
 mod binds;
 use binds::*;
+mod sideways;
 mod work;
 pub use work::ConsoleBarrier;
 pub mod indirect_mesh;

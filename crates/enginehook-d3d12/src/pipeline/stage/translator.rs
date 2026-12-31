@@ -133,35 +133,9 @@ pub(in crate::pipeline) fn translate_for(card: Card, container: &[u8], form: For
 
 /// [`translate_for`] with the tunings that `asked` turns on and off.
 pub(in crate::pipeline) fn translate_asked(card: Card, container: &[u8], form: Form<'_>, asked: tuning::Asked<'_>) -> Result<HostStage, Stopped> {
-    translate_at_y(card, container, form, asked, 0)
-}
-
-/// Only the extra pieces of a tall compute dispatch use this entry point.
-/// These programs must not be published under the original shader cache key.
-pub(in crate::pipeline) fn compute_at_y(container: &[u8], base: u32) -> Result<HostStage, Stopped> {
-    let card = card(super::translate::host_device());
-    translate_at_y(card, container, Form::Plain, &super::savings::tuning, base)
-}
-
-fn translate_at_y(
-    card: Card,
-    container: &[u8],
-    form: Form<'_>,
-    asked: tuning::Asked<'_>,
-    base: u32,
-) -> Result<HostStage, Stopped> {
     let samplers = Book(Cell::new(None));
-    let has_row = super::own_rows::proven_as(container, asked)?;
-    let adjust = |p: &mut Clean| {
-        if has_row {
-            tune(container, p, asked)?;
-        }
-        if base != 0 {
-            crate::pipeline::tall::rebase(p, base)?;
-        }
-        Ok(())
-    };
-    let tune: Option<&dyn Fn(&mut Clean) -> Result<(), Stopped>> = if has_row || base != 0 { Some(&adjust) } else { None };
+    let tune = |p: &mut Clean| tune(container, p, asked);
+    let tune: Option<&dyn Fn(&mut Clean) -> Result<(), Stopped>> = if super::own_rows::proven_as(container, asked)? { Some(&tune) } else { None };
     let request = Request { container, card, samplers: &samplers, form, without: without(container, form), tune };
     let answer = with_writer(|writer, _| engine::translate(&request, writer));
     let answer = answer.map_err(|stopped| match samplers.0.get() {

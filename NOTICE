@@ -346,3 +346,16 @@ v2026.12.28.01 and v2026.12.30.01 (GPL-3.0-or-later):
     (present/shown.rs), custom resolutions in
     the launcher, one hotkey for the add-ons
     (vicehook/hotkeys.rs)                       EngineHook Revamped
+
+Tall direct compute dispatches (GTAHub-34-1257531)
+
+This port adapts heist-fix.patch by VivaLaVent, contributed to EngineHook
+under the project's GPL-3.0-or-later contribution terms.
+https://git.gtahub.st/SavageCore/EngineHook/issues/34#issuecomment-1257531
+https://git.gtahub.st/attachments/87624d0a-a0ea-47a1-b61f-fa91db6c5bda
+SHA-256 465d36049cee6fa363f447d6873fab82541f75905a24040d32045fb1e8270b57
+
+The shader coordinate transformation, pipeline variant, command recording
+and tests derive from that patch. Enhanced retains its wide logical Y
+range, applies the exchange after compute tuning and refuses a secondary
+raw-ray dispatch that would use the wrong axes.

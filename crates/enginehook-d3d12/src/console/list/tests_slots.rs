@@ -485,26 +485,24 @@ fn a_dispatch_past_the_group_limit_is_refused_by_name_with_its_counts() {
     assert!(!groups_over_limit(65_535, 65_535, 65_535));
     assert!(groups_over_limit(65_536, 1, 1));
     assert!(groups_over_limit(1, 65_536, 1));
-    // This direct dispatch hit the original refusal at slot 0x70.
-    let [x, y, z] = [1, 130_777, 1];
-    assert!(groups_over_limit(x, y, z) && !wide_in_x(x, y, z));
-    assert!(crate::pipeline::tall::supports([x, y, z]));
-    assert!(!crate::pipeline::tall::supports([2, y, z]));
-    assert_eq!(
-        groups_fields(console_slot::DISPATCH, [x, y, z]),
-        "slot=0x70 shape=dispatch-groups-over-limit x=1 y=130777 z=1"
-    );
     assert!(groups_over_limit(1, 1, 1 << 20));
     assert!(groups_over_limit(u32::MAX, 0, 0));
     assert!(wide_in_x(65_536, 1, 1) && wide_in_x(518_400, 1, 1) && wide_in_x(1 << 20, 65_535, 65_535));
     assert!(!wide_in_x((1 << 20) + 1, 1, 1), "past the tested count");
     assert!(!wide_in_x(1, 65_536, 1) && !wide_in_x(1, 1, 65_536), "wide in x alone");
+    for y in [65_536, 130_777, 136_724] {
+        assert!(groups_over_limit(1, y, 1) && !wide_in_x(1, y, 1) && wide_in_y(1, y, 1));
+    }
+    assert!(wide_in_y(1, 140_559, 1) && wide_in_y(1, 140_950, 1) && wide_in_y(65_535, 1 << 20, 65_535));
+    assert!(!wide_in_y(1, (1 << 20) + 1, 1), "past the tested count");
+    assert!(!wide_in_y(65_536, 1, 1) && !wide_in_y(65_536, 65_536, 1) && !wide_in_y(1, 1, 65_536), "wide in y alone");
     assert!(!mesh_groups_over_limit(65_535, 64, 1));
     assert!(mesh_groups_over_limit(65_535, 65, 1), "past 2^22 groups in all");
     assert!(!mesh_groups_over_limit(1 << 11, 1 << 11, 1), "exactly 2^22");
     assert!(mesh_groups_over_limit(70_000, 1, 1));
+    let programs = crate::measure::gpu_trail::Programs::compute(0x12AB);
     assert_eq!(
-        groups_fields(console_slot::DISPATCH, [2_000_000, 2, 3]),
-        "slot=0x70 shape=dispatch-groups-over-limit x=2000000 y=2 z=3"
+        groups_fields(console_slot::DISPATCH, [2_000_000, 2, 3], programs),
+        "slot=0x70 shape=dispatch-groups-over-limit x=2000000 y=2 z=3 programs=cs:00000000000012ab"
     );
 }
