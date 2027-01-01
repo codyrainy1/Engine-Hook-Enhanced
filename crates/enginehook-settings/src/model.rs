@@ -1208,7 +1208,7 @@ impl Settings {
             Field::TextureDetail => self.texture_detail = default.texture_detail,
             Field::HdrOutput => self.hdr = default.hdr,
             Field::Hdr(knob) => self.hdr_look.set(knob, knob.default()),
-            Field::Neural(knob) => self.neural_look.set(knob, 100),
+            Field::Neural(knob) => self.neural_look.set(knob, knob.default()),
             Field::Speed(knob) => self.speed.set(knob, 0),
             // The card's, and the next start looks at the card again.
             Field::LowVideoMemory => {

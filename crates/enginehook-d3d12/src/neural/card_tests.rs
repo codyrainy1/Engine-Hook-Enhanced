@@ -7,6 +7,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
 
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, DXGI_QUERY_VIDEO_MEMORY_INFO, IDXGIAdapter3, IDXGIFactory4};
 use windows::core::Interface;
 
 use super::*;
@@ -19,11 +20,11 @@ const SIZE: [u32; 2] = [1920, 1080];
 static CASE: AtomicUsize = AtomicUsize::new(0);
 /// Name, the menu's numbers (all, structure, tone, colour, size), and HDR.
 const CASES: [(&str, options::Look, bool); 5] = [
-    ("full", [100; 5], false),
-    ("half-size", [100, 100, 100, 100, 50], false),
-    ("no-colour", [100, 100, 100, 0, 100], false),
-    ("hdr", [100; 5], true),
-    ("nothing", [0, 100, 100, 100, 100], false),
+    ("full", options::FULL, false),
+    ("half-size", [100, 100, 100, 100, 50, 2, 100, 1], false),
+    ("no-colour", [100, 100, 100, 0, 100, 2, 100, 1], false),
+    ("hdr", options::FULL, true),
+    ("nothing", [0, 100, 100, 100, 100, 2, 100, 1], false),
 ];
 
 fn buffer(device: &ID3D12Device, bytes: u64, kind: D3D12_HEAP_TYPE, state: D3D12_RESOURCE_STATES) -> ID3D12Resource {
@@ -178,6 +179,112 @@ fn the_model_works_on_the_card() {
         unsafe { device.GetDeviceRemovedReason() }.expect("the device is still there");
     }
     moving(device, &*timeline, &folder, &source, &back);
+}
+
+/// Minutes on end as in a game: frames on their way one behind the other, the
+/// game's own work beside the model, motion that is no number or far too large,
+/// cuts, and the switch every ten seconds. What the card's memory holds is said
+/// after each. `ENGINEHOOK_TEST_MINUTES` (4).
+#[test]
+#[ignore = "needs the model's file and its card, for minutes"]
+fn the_model_works_for_minutes_on_the_card() {
+    static ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+    let folder = PathBuf::from(std::env::var_os("ENGINEHOOK_TEST_NEURAL").expect("the folder of the file"));
+    let minutes: f32 = std::env::var("ENGINEHOOK_TEST_MINUTES").ok().and_then(|text| text.parse().ok()).unwrap_or(4.0);
+    set_choice(Choice { on: || ON.load(Relaxed), switch: || true, look: || options::FULL });
+    let open = crate::device::open(AdapterRequest::Default, DeviceRequirements::NATIVE).expect("the card");
+    let device = open.device();
+    let direct = Arc::new(DirectQueue::create(device).unwrap());
+    let timeline = FrameHost::new(device, &direct).unwrap().timeline();
+    ngx::prepare_from(device, || vec![folder.clone()]);
+    ngx::neural().unwrap();
+    // SAFETY: plain questions about the card this device is of.
+    let adapter: IDXGIAdapter3 = unsafe { CreateDXGIFactory1::<IDXGIFactory4>().unwrap().EnumAdapterByLuid(device.GetAdapterLuid()).unwrap() };
+    let held = || {
+        let mut info = DXGI_QUERY_VIDEO_MEMORY_INFO::default();
+        // SAFETY: as above.
+        unsafe { adapter.QueryVideoMemoryInfo(0, DXGI_MEMORY_SEGMENT_GROUP_LOCAL, &mut info) }.unwrap();
+        info.CurrentUsage >> 20
+    };
+    let wide = std::fs::read(folder.join("picture.rgb")).expect("picture.rgb");
+    let render = [1280, 720];
+    let format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    let source = buffer(device, u64::from(SIZE[0] * SIZE[1] * 4), D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
+    let run = |record: &mut dyn FnMut(&ID3D12GraphicsCommandList7)| {
+        // SAFETY: a list of this test; its allocator lives until it has run.
+        unsafe {
+            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+            let list: ID3D12GraphicsCommandList7 = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
+            record(&list);
+            list.Close().unwrap();
+            let value = timeline.submit(&Submit::Lists(&[Some(list.cast().unwrap())]), &mut |_| {}).unwrap();
+            (value, allocator, list)
+        }
+    };
+    // Sixteen pictures of a walk, and sixteen motions: most right, some broken.
+    let mut pictures = Vec::new();
+    for at in 0..16u32 {
+        for (i, texel) in texels(&source).iter_mut().enumerate() {
+            let (x, y) = (i as u32 % SIZE[0] + STEP[0] * at, i as u32 / SIZE[0] + STEP[1] * at);
+            let from = ((y * WIDE[0] + x) * 3) as usize;
+            *texel = u32::from_le_bytes([wide[from], wide[from + 1], wide[from + 2], 255]);
+        }
+        let picture = texture(device, SIZE, format, false).unwrap();
+        timeline.wait_for(run(&mut |list| copy(list, &picture, &source, format, SIZE, true)).0, 30_000).unwrap();
+        let motion = texture(device, render, DXGI_FORMAT_R16G16_FLOAT, false).unwrap();
+        // (Halves: no number, without end, the largest, and what fits the walk.)
+        let odd = [0x7E00u32, 0x7C00, 0xFC00, 0x7BFF, 0xFBFF];
+        let right = u32::from(half(STEP[0] as f32 * render[0] as f32 / SIZE[0] as f32)) | u32::from(half(STEP[1] as f32 * render[1] as f32 / SIZE[1] as f32)) << 16;
+        for (i, texel) in texels(&source).iter_mut().take((render[0] * render[1]) as usize).enumerate() {
+            let broken = odd[(i / 7 + at as usize) % odd.len()];
+            *texel = if at % 4 == 3 && i % 1000 < 90 { broken | broken << 16 } else { right };
+        }
+        timeline.wait_for(run(&mut |list| copy(list, &motion, &source, DXGI_FORMAT_R16G16_FLOAT, render, true)).0, 30_000).unwrap();
+        pictures.push((picture, motion));
+    }
+    let depth = texture(device, render, DXGI_FORMAT_R32_FLOAT, false).unwrap();
+    let beside = [texture(device, [3840, 2160], format, false).unwrap(), texture(device, [3840, 2160], format, false).unwrap()];
+    let began = Instant::now();
+    let (mut way, mut frames, mut since, mut memory) = (std::collections::VecDeque::new(), 0u32, Instant::now(), vec![held()]);
+    while began.elapsed().as_secs_f32() < minutes * 60.0 {
+        let (picture, motion) = &pictures[frames as usize % 16];
+        let inputs = Inputs::of_a_test(depth.clone(), motion.clone(), render, SIZE, frames % 16 == 0);
+        let mut keeps = Vec::new();
+        let on = ON.load(Relaxed);
+        let (value, allocator, list) = run(&mut |list| {
+            // SAFETY: an open list; both textures are at home and live on.
+            unsafe { for _ in 0..8 { list.CopyResource(&beside[0], &beside[1]) } }
+            // SAFETY: as in the tests above.
+            let out = unsafe { over(device, list, &*timeline, picture, None, Some(&inputs), &mut keeps) };
+            if on {
+                assert_eq!(stands(), Stands::Works, "picture {frames}, after {:.1?}: refused{}", began.elapsed(), own::its_words());
+                keeps.push(Box::new(out.expect("a picture").0));
+            }
+        });
+        way.push_back((value, allocator, list, keeps));
+        if way.len() > 3 {
+            let (value, ..) = way[0];
+            timeline.wait_for(value, 30_000).unwrap();
+            way.pop_front();
+        }
+        frames += 1;
+        if since.elapsed().as_secs_f32() > if on { 10.0 } else { 0.5 } {
+            if on {
+                memory.push(held());
+                eprintln!("{:.0?}: {frames} pictures, {} MiB held", began.elapsed(), memory[memory.len() - 1]);
+            }
+            ON.store(!on, Relaxed);
+            since = Instant::now();
+        }
+    }
+    for (value, ..) in &way {
+        timeline.wait_for(*value, 30_000).unwrap();
+    }
+    // SAFETY: a plain question.
+    unsafe { device.GetDeviceRemovedReason() }.expect("the device is still there");
+    eprintln!("{frames} pictures in {:.0?}; the engine says:{}", began.elapsed(), own::its_words());
+    let (first, last) = (memory[1], memory[memory.len() - 1]);
+    assert!(last < first + 300, "each switch leaves memory behind: {memory:?} MiB");
 }
 
 /// How far the camera goes in a frame, in texels of the picture.

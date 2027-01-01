@@ -410,9 +410,12 @@ unsafe fn evaluate(beside: Option<&ID3D12CommandQueue>, moved: Option<(&ID3D12Re
             map.u32(name, value);
         }
         if beside.is_some() {
-            // Its style and mask are its own. It has another name for the tone.
             map.resource(c"DLSSNR.Queue", beside);
+            // (Names of its own, which it reads before NVIDIA's.)
             map.f32(c"CompactNR.Tone", options.neural_tone);
+            map.f32(c"CompactNR.Style", options.neural_style);
+            map.f32(c"CompactNR.Skin", options.neural_skin);
+            map.u32(c"CompactNR.AutoMask", options.neural_mask.into());
         } else {
             map.u32(c"DLSSNR.Style", 1);
             map.u32(c"DLSSNR.UseAutoMask", 0);
@@ -542,7 +545,7 @@ pub(crate) unsafe fn over(
         return None;
     }
     ngx::prepare(device);
-    let options = CHOICE.get().map_or(Options::from([100; 5]), |choice| (choice.look)().into());
+    let options = CHOICE.get().map_or(Options::from(options::FULL), |choice| (choice.look)().into());
     if s.options.is_none() {
         tracing::info!(?options, "neural rendering: options");
     }

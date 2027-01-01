@@ -501,8 +501,8 @@ pub fn hdr_look() -> [u16; HDR_KNOBS] {
     std::array::from_fn(|at| HDR_LOOK[at].load(Ordering::Relaxed))
 }
 
-/// How strongly NVIDIA's neural rendering works, in percent, in the order of
-/// [`crate::neural::NeuralKnob::ALL`] (five relaxed loads a frame).
+/// How NVIDIA's neural rendering works, in the order of
+/// [`crate::neural::NeuralKnob::ALL`] (eight relaxed loads a frame).
 pub fn neural_look() -> [u16; NEURAL_KNOBS] {
     std::array::from_fn(|at| NEURAL_LOOK[at].load(Ordering::Relaxed))
 }
