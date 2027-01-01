@@ -140,6 +140,11 @@ licence texts, which apply to these files: streamline/license.txt,
 streamline/nvngx_dlss.license.txt and streamline/reflex.license.txt.
 
 
+"Cleaned CUDA NR", the DLSS 5 file nvngx_dlssnr.dll (dlss/). Not in this repository: the
+build downloads it from a release page of this project and puts it beside the binary.
+License: MIT (dlss5/LICENSE.txt).
+
+
 crates/enginehook-adapter/src/title_fixes/rain.rs, falling rain for dry weather types: after Larp Universal Rain Fix, https://github.com/KetcappDev/Larp-Universal-Rain-Fix.
 
 MIT License

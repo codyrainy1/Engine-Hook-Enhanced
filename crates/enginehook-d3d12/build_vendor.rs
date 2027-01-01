@@ -141,6 +141,22 @@ pub const LIBRARIES: &[Library] = &[
     },
 ];
 
+/// The DLSS 5 file, from a release page of this project: it is too large for the
+/// repository. Not one of [`LIBRARIES`]: a build without it is whole, and the folder
+/// `dlss5` of the checkout goes before it.
+pub const DLSS5: Library = Library {
+    name: "the DLSS 5 file \"Cleaned CUDA NR\" (300 MB)",
+    licence: "MIT licence, https://github.com/codyrainy1/Engine-Hook-Enhanced/blob/dlss5-test/dlss5/LICENSE.txt",
+    url: "https://github.com/codyrainy1/Engine-Hook-Enhanced/releases/download/v3.3-dlss5-test-1/DLSS5-file.zip",
+    sha256: "97db059bca818378e6eb294a22f2b0ee3a2ec12ffa212727c6e2c276ba1661f1",
+    feature: None,
+    folder: "dlss5-20270101",
+    files: &[
+        file("dlss/nvngx_dlssnr.dll", "nvngx_dlssnr.dll", "23775792ec30a9dc3dc1aeb8d3f44750870021a44eed48b0755e48556136af8b", Some("dlss/nvngx_dlssnr.dll")),
+        file("licenses/DLSS5/LICENSE.txt", "LICENSE.txt", "5403e7d17865d16c51cc20fbe2bca50151589cf97ca1150b9b218edfbfbfc065", Some("licenses/DLSS5/LICENSE.txt")),
+    ],
+};
+
 /// Makes `library` whole in `vendor`: nothing to do when every file is there
 /// with the right hash, else a download. `Ok(true)`: it was downloaded.
 pub fn provide(library: &Library, vendor: &Path) -> Result<bool, String> {

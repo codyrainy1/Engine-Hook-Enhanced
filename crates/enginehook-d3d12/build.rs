@@ -61,16 +61,31 @@ fn libraries() -> Result<(), String> {
     }
     let folder = workspace::vendor();
     let mut beside = Vec::new();
+    let mut place = |library: &vendor::Library| {
+        for file in library.files {
+            let source = folder.join(library.folder).join(file.path);
+            println!("cargo:rerun-if-changed={}", source.display());
+            beside.extend(file.beside.map(|path| format!("{}|{path}", source.display())));
+        }
+    };
     for library in vendor::LIBRARIES {
         let wanted = |feature: &str| std::env::var_os(format!("CARGO_FEATURE_{}", feature.to_uppercase().replace('-', "_"))).is_some();
         if !library.feature.is_none_or(wanted) {
             continue;
         }
         vendor::provide(library, &folder)?;
-        for file in library.files {
-            let source = folder.join(library.folder).join(file.path);
-            println!("cargo:rerun-if-changed={}", source.display());
-            beside.extend(file.beside.map(|path| format!("{}|{path}", source.display())));
+        place(library);
+    }
+    // One in the checkout's folder `dlss5` is placed by the app's build script.
+    let own = Path::new("../../dlss5");
+    println!("cargo:rerun-if-changed={}", own.display());
+    if !own.join("nvngx_dlssnr.dll").is_file() {
+        match vendor::provide(&vendor::DLSS5, &folder) {
+            Ok(_) => place(&vendor::DLSS5),
+            Err(why) => println!(
+                "cargo::warning=built without DLSS 5: {}. Put nvngx_dlssnr.dll into the folder dlss5 and build again to have it",
+                why.replace(['\r', '\n'], " ")
+            ),
         }
     }
     println!("cargo::metadata=BESIDE={}", beside.join(";"));

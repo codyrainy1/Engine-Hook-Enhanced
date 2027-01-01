@@ -40,8 +40,8 @@ cargo build --release
 This program is for every card: it looks at its start which one the PC has. NVIDIA cards
 are experimental. [Building](building.md#options) has the options for special builds.
 
-The first build takes several minutes. It downloads about 560 MB of Microsoft, AMD
-and NVIDIA libraries into `vendor/`, each under its own licence. The build names every
+The first build takes several minutes. It downloads about 860 MB into `vendor/`:
+libraries of Microsoft, AMD and NVIDIA, and the DLSS 5 file, each under its own licence. The build names every
 library with a link to its licence, and puts the licence texts in
 `target/release/licenses/`.
 

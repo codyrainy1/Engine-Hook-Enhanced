@@ -36,8 +36,9 @@ An interrupted download goes on at the next build. To build without a network, c
 
 The download uses `curl` and `tar`, which are part of Windows.
 
-The DLSS 5 file `nvngx_dlssnr.dll` is not among them. Put it into the folder
-[`dlss5`](../dlss5/README.md) before the build, and the build places it too.
+The DLSS 5 file `nvngx_dlssnr.dll` comes the same way, from a release page of this project. The
+build goes on without it when it cannot be had. One of your own goes into the folder
+[`dlss5`](../dlss5/README.md).
 
 ## Options
 
