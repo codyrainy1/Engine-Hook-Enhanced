@@ -345,6 +345,8 @@ They are credited in [NOTICE](NOTICE), and
 [docs/provenance.tsv](docs/provenance.tsv) lists the source files that hold their code. Third-party licences are in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
+**Special thanks to Volteone**, who helps develop Engine Hook Enhanced and makes EngineHook Revamped.
+
 The game, its engine and its assets belong to their owners. EngineHook has no
 connection with Rockstar Games, Take-Two, Microsoft or AMD. Nothing here grants
 any right to them.

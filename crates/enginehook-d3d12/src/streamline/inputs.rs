@@ -104,7 +104,7 @@ impl Inputs {
 #[cfg(test)]
 impl Inputs {
     /// A frame that stands still, for a test on the card.
-    pub(crate) fn of_a_test(depth: ID3D12Resource, motion: ID3D12Resource, render: [u32; 2], reset: bool) -> Inputs {
+    pub(crate) fn of_a_test(depth: ID3D12Resource, motion: ID3D12Resource, render: [u32; 2], size: [u32; 2], reset: bool) -> Inputs {
         let none = super::dlss::Given { resource: std::ptr::null_mut(), state: 0 };
         let request = Request {
             color: none,
@@ -114,7 +114,7 @@ impl Inputs {
             output: none,
             flags: 8,
             render,
-            size: render,
+            size,
             jitter: [0.0; 2],
             vector_scale: [1.0; 2],
             pre_exposure: 1.0,

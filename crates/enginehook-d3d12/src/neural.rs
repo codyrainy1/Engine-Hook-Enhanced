@@ -206,10 +206,12 @@ struct Constants {
     colour: f32,
     lights: f32,
 }
+/// The third of the program's passes, beside 0 and 1 of `resolve`.
+const MOTION: u32 = 2;
 const WORDS: u32 = (size_of::<Constants>() / 4) as u32;
 /// Three views a pass reads through and one it writes through.
 const VIEWS: u32 = 4;
-/// Passes until a view is written again: two a present, and more presents
+/// Passes until a view is written again: two or three a present, and more presents
 /// than are ever on their way.
 const PASSES: u32 = 64;
 
@@ -361,10 +363,13 @@ fn model(list: &ID3D12GraphicsCommandList7, [width, height]: [u32; 2]) -> Result
 /// An open list; `color` and the frame's copies are at home, `out` is
 /// [`Is::Written`], and all live until it has run, as does `model`.
 /// `beside`: the queue an engine of its own works on, behind `list`.
+/// `moved`: the frame's motion at another size, in place of the frame's own.
 #[allow(clippy::too_many_arguments)]
-unsafe fn evaluate(beside: Option<&ID3D12CommandQueue>, model: &ngx::Feature, list: &ID3D12GraphicsCommandList7, color: &ID3D12Resource, out: &ID3D12Resource, size: [u32; 2], inputs: &Inputs, options: &Options, reset: bool) -> Result<(), String> {
+unsafe fn evaluate(beside: Option<&ID3D12CommandQueue>, moved: Option<(&ID3D12Resource, [u32; 2])>, model: &ngx::Feature, list: &ID3D12GraphicsCommandList7, color: &ID3D12Resource, out: &ID3D12Resource, size: [u32; 2], inputs: &Inputs, options: &Options, reset: bool) -> Result<(), String> {
     let said = inputs.said();
     let (depth, motion) = inputs.copies();
+    let (motion, motion_size) = moved.unwrap_or((motion, said.motion_size));
+    let scale = motion_scale(said.motion_scale, said.motion_size, motion_size);
     let fill = |map: Map, step: usize| {
         if step > 0 {
             return false;
@@ -376,7 +381,7 @@ unsafe fn evaluate(beside: Option<&ID3D12CommandQueue>, model: &ngx::Feature, li
             (color, size, names!("Color")),
             (out, size, names!("Output")),
             (depth, said.render, names!("Depth")),
-            (motion, said.motion_size, names!("MVec")),
+            (motion, motion_size, names!("MVec")),
         ];
         for (texture, [width, height], [name, x, y, w, h]) in parts {
             map.resource(name, Some(texture));
@@ -384,10 +389,9 @@ unsafe fn evaluate(beside: Option<&ID3D12CommandQueue>, model: &ngx::Feature, li
                 map.u32(name, value);
             }
         }
-        let or_one = |v: f32| if v == 0.0 { 1.0 } else { v };
         for (name, value) in [
-            (c"DLSSNR.MVecScaleX", or_one(said.motion_scale[0])),
-            (c"DLSSNR.MVecScaleY", or_one(said.motion_scale[1])),
+            (c"DLSSNR.MVecScaleX", scale[0]),
+            (c"DLSSNR.MVecScaleY", scale[1]),
             (c"DLSSNR.ScalingRatio", size[0] as f32 / said.render[0].max(1) as f32),
             (c"DLSSNR.Intensity", options.neural_intensity),
             (c"DLSSNR.LocalToneStrength", options.neural_tone),
@@ -417,6 +421,15 @@ unsafe fn evaluate(beside: Option<&ID3D12CommandQueue>, model: &ngx::Feature, li
     };
     // SAFETY: the caller's.
     unsafe { model.evaluate(list, fill) }
+}
+
+/// What a unit of motion is in texels of the motion's own texture, where that
+/// was made at the size `now` from one of the size `was`. (Nought stands for one.)
+fn motion_scale(scale: [f32; 2], was: [u32; 2], now: [u32; 2]) -> [f32; 2] {
+    std::array::from_fn(|i| {
+        let scale = if scale[i] == 0.0 { 1.0 } else { scale[i] };
+        if was[i] == now[i] { scale } else { scale * now[i] as f32 / was[i].max(1) as f32 }
+    })
 }
 
 // ---- At the present ----
@@ -455,6 +468,8 @@ struct Made {
     out: ID3D12Resource,
     /// Where an engine of its own works.
     side: Option<Side>,
+    /// It takes no motion larger than its picture: then it gets this one.
+    moved: Option<ID3D12Resource>,
 }
 
 // SAFETY: D3D12's objects are free-threaded, and the library's are used
@@ -492,7 +507,8 @@ impl Session {
             None
         };
         let side = own.then(|| Side::new(device)).transpose()?;
-        let made = Arc::new(Made { key, side, out: texture(device, key.size, seen, true)?, model: model(list, key.work)?, between });
+        let moved = (own && key.work != key.size).then(|| texture(device, key.work, DXGI_FORMAT_R16G16_FLOAT, true)).transpose()?;
+        let made = Arc::new(Made { key, side, moved, out: texture(device, key.size, seen, true)?, model: model(list, key.work)?, between });
         tracing::info!(size = ?key.size, format = key.format, hdr = key.hdr, works_at = ?key.work, own, "neural rendering: the model is made");
         self.made = Some(made.clone());
         self.last = None;
@@ -612,7 +628,7 @@ impl Made {
             turn(list, &[into], Is::Home, Is::Written);
             // SAFETY: the caller's; turned before it is written and back
             // before it is read.
-            let done = unsafe { evaluate(None, &self.model, list, from, into, size, inputs, options, reset) };
+            let done = unsafe { evaluate(None, None, &self.model, list, from, into, size, inputs, options, reset) };
             turn(list, &[into], Is::Written, Is::Home);
             done
         };
@@ -653,10 +669,22 @@ impl Made {
         if self.between.is_some() {
             pass(&front, &[picture], (from, PROXY), self.key.work, false);
         }
+        let motion = inputs.said().motion_size;
+        let larger = (0..2).any(|i| motion[i] > size[i]);
+        let moved = self.moved.as_ref().filter(|_| larger).map(|moved| (moved, size));
+        if let Some((moved, _)) = moved {
+            turn(&front, &[moved], Is::Home, Is::Written);
+            let what = Constants { resolve: MOTION, size: motion, work: size, ..constants(&self.key, white, false, 1.0) };
+            // SAFETY: as above; the frame's motion rests where a shader reads it.
+            unsafe { bridge.pass(&front, &[(inputs.copies().1, DXGI_FORMAT_R16G16_FLOAT)], (moved, DXGI_FORMAT_R16G16_FLOAT), size, what) };
+            turn(&front, &[moved], Is::Written, Is::Home);
+        }
+        // With nothing to go by, its past would only leave trails.
+        let reset = reset || larger && moved.is_none();
         turn(&front, &[into], Is::Home, Is::Written);
         let working = side.send(number, timeline)?;
         // SAFETY: the front list is ahead of it on the card; the rest is the caller's.
-        let done = unsafe { evaluate(Some(side.queue()), &self.model, &front, from, into, size, inputs, options, reset) };
+        let done = unsafe { evaluate(Some(side.queue()), moved, &self.model, &front, from, into, size, inputs, options, reset) };
         drop(working);
         done?;
         turn(list, &[into], Is::Written, Is::Home);
@@ -695,6 +723,13 @@ mod tests {
         assert_eq!(seen_as(DXGI_FORMAT_R10G10B10A2_TYPELESS, true), Some(DXGI_FORMAT_R10G10B10A2_UNORM));
         assert_eq!(seen_as(DXGI_FORMAT_R8G8B8A8_UNORM, true), None);
         assert_eq!(seen_as(DXGI_FORMAT_R16G16B16A16_FLOAT, false), None);
+    }
+
+    #[test]
+    fn motion_says_the_same_at_another_size() {
+        assert_eq!(motion_scale([0.0, 2.0], [1920, 1080], [1920, 1080]), [1.0, 2.0]);
+        // Ten texels of 1920 are five of 960: the same part of the picture.
+        assert_eq!(motion_scale([1.0, -1.0], [1920, 1080], [960, 540]), [0.5, -0.5]);
     }
 
     #[test]

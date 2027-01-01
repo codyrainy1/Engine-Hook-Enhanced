@@ -15,7 +15,7 @@
 // step of the proxy cannot blow up. Near black it is the change itself. From Darner's `neural.hlsl` (GPL-3.0-or-later).
 
 cbuffer Params : register(b0) {
-    uint g_mode;       // 0 encode, 1 resolve
+    uint g_mode;       // 0 encode, 1 resolve, 2 motion
     uint g_hdr;        // the picture is HDR10: PQ over BT.2020
     uint g_first;      // where this pass's four views begin
     uint g_same_size;  // the model works at the picture's size
@@ -207,10 +207,22 @@ void resolve_pass(uint2 tid) {
     g_dst[tid] = float4(encode(finite_or_zero(result)) + lost, source.a);
 }
 
+// The frame's motion at the model's size: each texel takes the nearest one as it is, never a mean of two things that
+// move apart. What one unit of it means is told beside it.
+void motion_pass(uint2 tid) {
+    if (tid.x >= g_work_w || tid.y >= g_work_h) {
+        return;
+    }
+    float2 at = (float2(tid) + 0.5) * float2(g_src_w, g_src_h) / float2(g_work_w, g_work_h);
+    g_dst[tid] = float4(load_src(int2(at)).xy, 0.0, 0.0);
+}
+
 [numthreads(8, 8, 1)]
 void main(uint3 tid : SV_DispatchThreadID) {
     if (g_mode == 0) {
         encode_pass(tid.xy);
+    } else if (g_mode == 2) {
+        motion_pass(tid.xy);
     } else {
         resolve_pass(tid.xy);
     }

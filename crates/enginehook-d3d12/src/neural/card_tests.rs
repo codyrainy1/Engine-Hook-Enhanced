@@ -45,11 +45,11 @@ fn buffer(device: &ID3D12Device, bytes: u64, kind: D3D12_HEAP_TYPE, state: D3D12
 }
 
 /// Copies between a texture at home and a buffer with its rows 256 bytes apart.
-fn copy(list: &ID3D12GraphicsCommandList7, texture: &ID3D12Resource, buffer: &ID3D12Resource, format: DXGI_FORMAT, up: bool) {
+fn copy(list: &ID3D12GraphicsCommandList7, texture: &ID3D12Resource, buffer: &ID3D12Resource, format: DXGI_FORMAT, size: [u32; 2], up: bool) {
     // SAFETY: borrows the descriptions never release.
     let borrowed = |of: &ID3D12Resource| ManuallyDrop::new(Some(unsafe { ID3D12Resource::from_raw(of.as_raw()) }));
     let image = D3D12_TEXTURE_COPY_LOCATION { pResource: borrowed(texture), Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX, Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: 0 } };
-    let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: 0, Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: SIZE[0], Height: SIZE[1], Depth: 1, RowPitch: SIZE[0] * 4 } };
+    let footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT { Offset: 0, Footprint: D3D12_SUBRESOURCE_FOOTPRINT { Format: format, Width: size[0], Height: size[1], Depth: 1, RowPitch: size[0] * 4 } };
     let bytes = D3D12_TEXTURE_COPY_LOCATION { pResource: borrowed(buffer), Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT, Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: footprint } };
     // SAFETY: a recording list and live resources; `COMMON` may be copied from and to.
     unsafe { if up { list.CopyTextureRegion(&image, 0, 0, 0, &bytes, None) } else { list.CopyTextureRegion(&bytes, 0, 0, 0, &image, None) } }
@@ -140,10 +140,10 @@ fn the_model_works_on_the_card() {
             timeline.wait_for(value, 30_000).unwrap();
             allocator
         };
-        run(&mut |list| copy(list, &picture, &source, format, true));
+        run(&mut |list| copy(list, &picture, &source, format, SIZE, true));
         let mut times = Vec::new();
         for frame in 0..40 {
-            let inputs = Inputs::of_a_test(depth.clone(), motion.clone(), SIZE, frame == 0);
+            let inputs = Inputs::of_a_test(depth.clone(), motion.clone(), SIZE, SIZE, frame == 0);
             let mut keeps = Vec::new();
             let began = Instant::now();
             run(&mut |list| {
@@ -153,7 +153,7 @@ fn the_model_works_on_the_card() {
                 assert_eq!(stands(), Stands::Works, "{name}: refused{}", own::its_words());
                 let (out, seen) = out.expect("a picture");
                 assert_eq!(seen, format);
-                copy(list, &out, &back, format, false);
+                copy(list, &out, &back, format, SIZE, false);
             });
             times.push(began.elapsed());
         }
@@ -177,4 +177,88 @@ fn the_model_works_on_the_card() {
         // SAFETY: a plain question.
         unsafe { device.GetDeviceRemovedReason() }.expect("the device is still there");
     }
+    moving(device, &*timeline, &folder, &source, &back);
+}
+
+/// How far the camera goes in a frame, in texels of the picture.
+const STEP: [u32; 2] = [12, 4];
+/// The larger picture it goes over, `picture.rgb` in the folder.
+const WIDE: [u32; 2] = [2560, 1440];
+
+/// The camera goes over a real picture of the game: with the frame's motion
+/// told right, the model's answer is the one it gives the same picture afresh,
+/// as near as that gets. Told that nothing moves, it leaves trails.
+fn moving(device: &ID3D12Device, timeline: &dyn FenceTimeline, folder: &Path, source: &ID3D12Resource, back: &ID3D12Resource) {
+    let Ok(wide) = std::fs::read(folder.join("picture.rgb")) else { return eprintln!("no picture.rgb: nothing moves") };
+    assert_eq!(wide.len(), (WIDE[0] * WIDE[1] * 3) as usize);
+    let format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    let depth = texture(device, SIZE, DXGI_FORMAT_R32_FLOAT, false).unwrap();
+    let cut = |at: u32| {
+        for (i, texel) in texels(source).iter_mut().enumerate() {
+            let (x, y) = (i as u32 % SIZE[0] + STEP[0] * at, i as u32 / SIZE[0] + STEP[1] * at);
+            let from = ((y * WIDE[0] + x) * 3) as usize;
+            *texel = u32::from_le_bytes([wide[from], wide[from + 1], wide[from + 2], 255]);
+        }
+    };
+    let run = |record: &mut dyn FnMut(&ID3D12GraphicsCommandList7)| {
+        // SAFETY: a list of this test, waited for before its allocator goes.
+        unsafe {
+            let allocator: ID3D12CommandAllocator = device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT).unwrap();
+            let list: ID3D12GraphicsCommandList7 = device.CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None).unwrap();
+            record(&list);
+            list.Close().unwrap();
+            let value = timeline.submit(&Submit::Lists(&[Some(list.cast().unwrap())]), &mut |_| {}).unwrap();
+            timeline.wait_for(value, 30_000).unwrap();
+        }
+    };
+    let apart = |a: &[u32], b: &[u32]| a.iter().zip(b).map(|(a, b)| three(*a, false).iter().zip(three(*b, false)).map(|(a, b)| f64::from((a - b).abs())).sum::<f64>() / 3.0).sum::<f64>() / a.len() as f64 * 100.0;
+    // (Name, the case of the menu's numbers, the size the game draws at.)
+    for (name, case, render) in [("moving", 0, SIZE), ("moving-upscaled", 0, [1280, 720]), ("moving-half-size", 1, SIZE), ("moving-half-size-upscaled", 1, [1280, 720])] {
+        CASE.store(case, Relaxed);
+        let motion = texture(device, render, DXGI_FORMAT_R16G16_FLOAT, false).unwrap();
+        let mut trails = Vec::new();
+        for (how, sign) in [("told right", 1.0f32), ("told nothing", 0.0), ("told the wrong way", -1.0)] {
+            let of = |i: usize| half(sign * STEP[i] as f32 * render[i] as f32 / SIZE[i] as f32);
+            texels(source).fill(u32::from(of(0)) | u32::from(of(1)) << 16);
+            run(&mut |list| copy(list, &motion, source, DXGI_FORMAT_R16G16_FLOAT, render, true));
+            let mut one = |at: u32, reset: bool| -> Vec<u32> {
+                cut(at);
+                let picture = texture(device, SIZE, format, false).unwrap();
+                run(&mut |list| copy(list, &picture, source, format, SIZE, true));
+                let inputs = Inputs::of_a_test(depth.clone(), motion.clone(), render, SIZE, reset);
+                let mut keeps = Vec::new();
+                run(&mut |list| {
+                    // SAFETY: as in the test above.
+                    let out = unsafe { over(device, list, timeline, &picture, None, Some(&inputs), &mut keeps) };
+                    assert_eq!(stands(), Stands::Works, "{name}: refused{}", own::its_words());
+                    copy(list, &out.expect("a picture").0, back, format, SIZE, false);
+                });
+                texels(back).to_vec()
+            };
+            let mut last = Vec::new();
+            for frame in 0..30 {
+                last = one(frame, frame == 0);
+            }
+            let held = one(29, false);
+            let fresh = one(29, true);
+            trails.push(apart(&last, &fresh));
+            if sign >= 0.0 {
+                save(&folder.join(format!("{name}-{}.ppm", how.replace(' ', "-"))), &last, false);
+            }
+            if sign == 1.0 {
+                save(&folder.join(format!("{name}-before.ppm")), texels(source), false);
+                save(&folder.join(format!("{name}-fresh.ppm")), &fresh, false);
+            }
+            eprintln!("{name}, {how}: {:.3} % from the picture made afresh, {:.3} % from the next one", trails[trails.len() - 1], apart(&last, &held));
+        }
+        assert!(trails[0] < trails[1] && trails[0] < trails[2], "{name}: the motion is not told right: {trails:?}");
+    }
+}
+
+fn half(v: f32) -> u16 {
+    if v == 0.0 {
+        return 0;
+    }
+    let bits = v.abs().to_bits();
+    (u16::from(v < 0.0) << 15) | ((((bits >> 23) as i32 - 127 + 15) as u16) << 10) | (bits >> 13 & 0x3FF) as u16
 }
