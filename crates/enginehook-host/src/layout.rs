@@ -39,6 +39,8 @@ use std::path::{Path, PathBuf};
 /// Beside the source code: stands for the program's folder when the program
 /// is started from cargo's `target`, which `cargo clean` deletes.
 pub const PLAY: &str = "EngineHook-play";
+/// In the source code: another name for [`PLAY`], or a path.
+pub const PLAY_NAME: &str = "play-folder.txt";
 /// The list of pipelines a release brings beside the program, only read.
 pub const PIPELINE_LIST: &str = "pipelines.list";
 /// The settings file beside the program.

@@ -33,8 +33,8 @@ pub(super) fn shown(own: Option<[u8; 3]>, title: Option<[u8; 3]>, title_on: bool
 }
 
 /// The least time between two reports that only change the light: 30 a
-/// second. A light the title pulses changes at every one of its updates;
-/// the pad's reader does not read while a report goes out.
+/// second. A light the title pulses changes at every one of its updates, and
+/// each report takes its time on the way to the pad.
 pub(super) const LIGHT_EVERY: std::time::Duration = std::time::Duration::from_millis(33);
 
 /// Whether a report goes out now, `sent` being what the pad does and

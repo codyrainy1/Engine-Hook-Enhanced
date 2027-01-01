@@ -199,7 +199,7 @@ pub(crate) fn in_path(path: &str) -> Option<Sony> {
 mod host {
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{LazyLock, Mutex};
-    use std::time::Instant;
+    use std::time::{Duration, Instant};
 
     use windows_sys::Win32::Devices::DeviceAndDriverInstallation::{
         DIGCF_DEVICEINTERFACE, DIGCF_PRESENT, SP_DEVICE_INTERFACE_DATA,
@@ -212,7 +212,7 @@ mod host {
         HidD_GetSerialNumberString, HidP_GetCaps,
     };
     use windows_sys::Win32::Foundation::{
-        CloseHandle, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
+        CloseHandle, ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, GENERIC_READ, GENERIC_WRITE, GetLastError, HANDLE,
         INVALID_HANDLE_VALUE, WAIT_TIMEOUT,
     };
     use windows_sys::Win32::Storage::FileSystem::{
@@ -421,6 +421,101 @@ mod host {
         false
     }
 
+    /// A report on its way to a pad while its reader goes on reading. Windows
+    /// writes and reads at the same place in memory until it has ended, so both
+    /// stay where they are.
+    struct Letter {
+        overlapped: Box<OVERLAPPED>,
+        report: Vec<u8>,
+        event: HANDLE,
+        since: Option<Instant>,
+    }
+
+    impl Letter {
+        fn new(event: HANDLE) -> Letter {
+            Letter { overlapped: Box::new(unsafe { std::mem::zeroed() }), report: Vec::new(), event, since: None }
+        }
+
+        fn on_its_way(&self) -> bool {
+            self.since.is_some()
+        }
+
+        /// Whether it was taken. Only when none is on its way.
+        fn send(&mut self, handle: HANDLE, report: Vec<u8>) -> bool {
+            self.report = report;
+            *self.overlapped = unsafe { std::mem::zeroed() };
+            self.overlapped.hEvent = self.event;
+            let taken = unsafe {
+                WriteFile(handle, self.report.as_ptr(), self.report.len() as u32, std::ptr::null_mut(), &mut *self.overlapped)
+            } != 0
+                || unsafe { GetLastError() } == ERROR_IO_PENDING;
+            self.since = taken.then(Instant::now);
+            taken
+        }
+
+        /// How the one on its way ended, once, and how long it took; it is
+        /// given up after [`WRITE_MS`]. Never waits for it otherwise.
+        fn ended(&mut self, handle: HANDLE) -> Option<(bool, Duration)> {
+            let took = self.since?.elapsed();
+            let mut put = 0;
+            if unsafe { GetOverlappedResult(handle, &*self.overlapped, &mut put, 0) } != 0 {
+                self.since = None;
+                return Some((true, took));
+            }
+            if unsafe { GetLastError() } == ERROR_IO_INCOMPLETE && took < Duration::from_millis(WRITE_MS.into()) {
+                return None;
+            }
+            Some((self.given_up(handle), took))
+        }
+
+        /// Nothing of it is in use after this. Whether it went out all the same.
+        fn given_up(&mut self, handle: HANDLE) -> bool {
+            if self.since.take().is_none() {
+                return false;
+            }
+            let mut put = 0;
+            unsafe {
+                CancelIoEx(handle, &*self.overlapped);
+                GetOverlappedResult(handle, &*self.overlapped, &mut put, 1) != 0
+            }
+        }
+    }
+
+    /// What a minute with the pad was like, for the log: late input shows here.
+    struct Minute {
+        since: Instant,
+        last: Option<Instant>,
+        reports: u32,
+        gap: Duration,
+        sent: u32,
+        slowest: Duration,
+    }
+
+    impl Minute {
+        fn new() -> Minute {
+            Minute { since: Instant::now(), last: None, reports: 0, gap: Duration::ZERO, sent: 0, slowest: Duration::ZERO }
+        }
+
+        fn report(&mut self, pad: &'static str, bluetooth: bool) {
+            let now = Instant::now();
+            self.gap = self.gap.max(self.last.replace(now).map_or(Duration::ZERO, |last| now - last));
+            self.reports += 1;
+            if now - self.since < Duration::from_secs(60) {
+                return;
+            }
+            tracing::info!(
+                pad,
+                bluetooth,
+                reports = self.reports,
+                longest_gap_ms = self.gap.as_millis() as u64,
+                sent = self.sent,
+                slowest_send_ms = self.slowest.as_millis() as u64,
+                "PlayStation pad, last 60 s: what it told and was told"
+            );
+            *self = Minute { last: self.last, ..Minute::new() };
+        }
+    }
+
     /// A DualSense on Bluetooth, opened once more to send it haptics and
     /// sound: Windows queues these beside its reader's own reports.
     pub struct Stream {
@@ -603,6 +698,11 @@ mod host {
         let mut headphones = false;
         let (touchpad, mut trail) = (crate::settings::touchpad(), super::touch::Trail::default());
         let mut write_failed = false;
+        // The pad is read while a report goes out to it: one that waited would
+        // leave its input lying for as long. What the one on its way says;
+        // `None`: it ends the pad's own glow.
+        let (mut letter, mut says) = (Letter::new(wrote), None::<Out>);
+        let mut minute = Minute::new();
         let (mut attempts, mut tried) = (super::out::Attempts::default(), None::<Instant>);
         let why = 'pad: loop {
             if event.is_null() {
@@ -621,7 +721,20 @@ mod host {
                     wanted.speaker = Some(speaker);
                 }
             }
+            let mut failed = false;
+            if let Some((went, took)) = letter.ended(handle) {
+                match says.take() {
+                    Some(out) if went => sent = out,
+                    None if went => light_started = true,
+                    _ => {}
+                }
+                failed = !went;
+                attempts.went(went);
+                minute.sent += 1;
+                minute.slowest = minute.slowest.max(took);
+            }
             if wanted != sent
+                && !letter.on_its_way()
                 && !LOOKED_AT.load(Ordering::Relaxed)
                 && reports.output > 0
                 && !wrote.is_null()
@@ -631,27 +744,29 @@ mod host {
                 if wanted.light != sent.light {
                     lit = Some(Instant::now());
                 }
-                if wanted.light.is_some() && !light_started {
-                    light_started = super::out::light_start(kind, bluetooth, reports.output)
-                        .is_none_or(|report| write(handle, wrote, &report));
-                }
-                let report = super::out::report(kind, bluetooth, reports.output, &wanted);
                 // What did not go out is not done: it stays due. A colour under
                 // the pad's own glow would not show, so it waits for that report.
-                let went = (wanted.light.is_none() || light_started) && write(handle, wrote, &report);
-                if went {
-                    sent = wanted;
+                let start = match wanted.light.is_some() && !light_started {
+                    true => super::out::light_start(kind, bluetooth, reports.output),
+                    false => None,
+                };
+                light_started |= wanted.light.is_some() && start.is_none();
+                says = start.is_none().then_some(wanted);
+                let report = start.unwrap_or_else(|| super::out::report(kind, bluetooth, reports.output, &wanted));
+                if !letter.send(handle, report) {
+                    says = None;
+                    failed = true;
+                    attempts.went(false);
                 }
-                attempts.went(went);
                 tried = Some(Instant::now());
-                if !went && !write_failed {
-                    write_failed = true;
-                    tracing::info!(
-                        pad = kind.name(),
-                        bluetooth,
-                        "a report to a PlayStation pad did not go out; it is tried again"
-                    );
-                }
+            }
+            if failed && !write_failed {
+                write_failed = true;
+                tracing::info!(
+                    pad = kind.name(),
+                    bluetooth,
+                    "a report to a PlayStation pad did not go out; it is tried again"
+                );
             }
             let mut overlapped: OVERLAPPED = unsafe { std::mem::zeroed() };
             overlapped.hEvent = event;
@@ -689,6 +804,7 @@ mod host {
                     break 'pad "not answering";
                 }
             }
+            minute.report(kind.name(), bluetooth);
             let report = &reports.input[..got as usize];
             // The lock is taken for it only when the level changes.
             let level = if dongle && dongle_empty(report) {
@@ -733,6 +849,7 @@ mod host {
             "PlayStation pad disconnected"
         );
         lock().retain(|pad| pad.id != id);
+        letter.given_up(handle);
         unsafe {
             for event in [event, wrote] {
                 if !event.is_null() {
@@ -840,6 +957,55 @@ mod host {
             SetupDiDestroyDeviceInfoList(set);
         }
         paths
+    }
+
+    /// A pipe stands for the pad: what is sent waits until somebody reads it.
+    #[test]
+    fn a_report_goes_out_while_the_pad_is_read_and_one_nobody_takes_is_given_up() {
+        use windows_sys::Win32::System::Pipes::CreateNamedPipeW;
+        let name: Vec<u16> = format!(r"\\.\pipe\enginehook-pad-{}", std::process::id()).encode_utf16().chain([0]).collect();
+        // SAFETY: a name with an end; handles of this test's own, closed at its end.
+        unsafe {
+            // (Both ways, one at a time, no room to keep anything.)
+            let pad = CreateNamedPipeW(name.as_ptr(), 3 | FILE_FLAG_OVERLAPPED, 0, 1, 0, 0, 0, std::ptr::null());
+            let other = CreateFileW(name.as_ptr(), GENERIC_READ, 0, std::ptr::null(), OPEN_EXISTING, 0, std::ptr::null_mut());
+            assert!(pad != INVALID_HANDLE_VALUE && other != INVALID_HANDLE_VALUE);
+            let event = CreateEventW(std::ptr::null(), 1, 0, std::ptr::null());
+            let mut letter = Letter::new(event);
+            assert!(letter.ended(pad).is_none() && !letter.on_its_way());
+
+            assert!(letter.send(pad, vec![7; 78]));
+            assert!(letter.ended(pad).is_none() && letter.on_its_way(), "nobody took it yet");
+            let (mut got, mut bytes) = (0, [0u8; 78]);
+            assert!(ReadFile(other, bytes.as_mut_ptr(), 78, &mut got, std::ptr::null_mut()) != 0);
+            assert_eq!((got, bytes), (78, [7; 78]));
+            let until = Instant::now() + Duration::from_secs(5);
+            let went = loop {
+                match letter.ended(pad) {
+                    Some((went, _)) => break went,
+                    None => assert!(Instant::now() < until),
+                }
+            };
+            assert!(went && !letter.on_its_way());
+
+            assert!(letter.send(pad, vec![1; 78]));
+            let (mut longest, begun) = (Duration::ZERO, Instant::now());
+            let went = loop {
+                let look = Instant::now();
+                let ended = letter.ended(pad);
+                if let Some((went, _)) = ended {
+                    break went;
+                }
+                longest = longest.max(look.elapsed());
+                assert!(begun.elapsed() < Duration::from_secs(5));
+                std::thread::sleep(Duration::from_millis(1));
+            };
+            assert!(!went && !letter.on_its_way() && begun.elapsed() >= Duration::from_millis(WRITE_MS.into()));
+            assert!(longest < Duration::from_millis(50), "the reader waited {longest:?}");
+            for handle in [event, other, pad] {
+                CloseHandle(handle);
+            }
+        }
     }
 }
 

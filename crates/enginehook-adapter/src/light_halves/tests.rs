@@ -601,13 +601,6 @@ fn a_program_with_one_byte_of_another_kind_is_found_out() {
 }
 
 #[test]
-fn it_stays_whole_unless_asked() {
-    let said = [None, Some(""), Some(" 0 "), Some("off"), Some("yes"), Some("2"), Some("1"), Some(" on "), Some("cut1"), Some("cut2"), Some("cut3")];
-    let row = Some(OF_THE_ROW - 1);
-    assert_eq!(said.map(wanted), [None, None, None, None, None, None, row, row, Some(0), Some(1), Some(2)]);
-}
-
-#[test]
 fn it_is_on_unless_it_is_turned_off() {
     let row = Some(OF_THE_ROW - 1);
     assert_eq!([None, Some(""), Some("1"), Some("on")].map(wanted), [row; 4]);

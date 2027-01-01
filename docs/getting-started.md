@@ -69,6 +69,10 @@ EngineHook-play/
   enginehook.toml            the folders you chose in the launcher
 ```
 
+To give that folder another name or place, write it into a file `play-folder.txt` in
+the source code's folder before the first start: `My GTA` is a folder beside the source
+code, `D:\Games\My GTA` is anywhere.
+
 Your game can stay where it is: the launcher asks for its folder. A copy in
 `EngineHook-play/game` is found by itself. EngineHook writes nothing into the game
 folder, and refuses the game's own attempts to do so.

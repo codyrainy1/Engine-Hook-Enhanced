@@ -34,6 +34,7 @@ windows = { workspace = true, features = [
 [dev-dependencies]
 # The barrier in front of the card, in every test program.
 enginehook-contract = { workspace = true, features = ["test-card"] }
+windows-sys = { workspace = true, features = ["Win32_System_Pipes"] }
 
 [lints]
 workspace = true

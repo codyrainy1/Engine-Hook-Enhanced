@@ -67,16 +67,25 @@ pub fn in_build_output(path: &Path) -> Result<bool, PolicyError> {
 
 /// The folder that `enginehook.toml`, `data` and `game` are in: the program's
 /// own. For a program in cargo's `target`: `EngineHook-play` beside the source
-/// code, so that neither `cargo clean` nor git can delete saves.
+/// code, so that neither `cargo clean` nor git can delete saves. Another name or
+/// place: the file [`PLAY_NAME`](crate::layout::PLAY_NAME) in the source code.
 pub fn play_folder(program: &Path) -> PathBuf {
     let program = std::path::absolute(program).unwrap_or_else(|_| program.to_path_buf());
     let mut folder = program.clone();
     for above in program.ancestors() {
         if made_by_cargo(above) || above.join(ROOT_MARKER).is_file() {
-            folder = above.with_file_name(crate::layout::PLAY);
+            folder = above.with_file_name(play_name(above).unwrap_or_else(|| crate::layout::PLAY.into()));
         }
     }
     folder
+}
+
+/// What the builder calls the folder, in `source`: a name or a path, which starts
+/// beside the source code. The first line that is no remark.
+fn play_name(source: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(source.join(crate::layout::PLAY_NAME)).ok()?;
+    let line = text.trim_start_matches('\u{feff}').lines().map(str::trim).find(|line| !line.is_empty() && !line.starts_with('#'))?;
+    Some(line.trim_matches('"').into())
 }
 
 fn made_by_cargo(dir: &Path) -> bool {
@@ -184,6 +193,15 @@ mod tests {
         assert_eq!(play_folder(&release), tmp.path().join("source/EngineHook-play"), "a target folder elsewhere");
         std::fs::write(tmp.path().join("source").join(ROOT_MARKER), "").unwrap();
         assert_eq!(play_folder(&release), tmp.path().join("EngineHook-play"));
+        // By any name, or anywhere.
+        let named = |text: &str| {
+            std::fs::write(tmp.path().join("source").join(crate::layout::PLAY_NAME), text).unwrap();
+            play_folder(&release)
+        };
+        assert_eq!(named("# mine\n\n My GTA \n"), tmp.path().join("My GTA"));
+        let elsewhere = tmp.path().join("other/place");
+        assert_eq!(named(&format!("\"{}\"", elsewhere.display())), elsewhere);
+        assert_eq!(named("# nothing\n"), tmp.path().join("EngineHook-play"));
     }
 
     #[test]
