@@ -362,4 +362,5 @@ GPL-3.0-or-later), a fork of VIctory:
 DLSS 5 with an engine of its own (enginehook-d3d12/src/neural/own.rs, side.rs) speaks the
 interface of "Cleaned CUDA NR" (MIT). None of its code, and no model, is in this copy.
 
-Volteone helps develop Engine Hook Enhanced, beside what is taken from EngineHook Revamped (above).
+Engine Hook Enhanced is a collab with Volteone, who helps develop it, beside what is taken
+from EngineHook Revamped (above).

@@ -5,6 +5,8 @@ A fork of EngineHook, on its source of 3.4.0. **Downloads** (AVX2, Zen 3, Zen 4,
 processor needs.
 What is added is in [FORKER-CHECKLIST.md](FORKER-CHECKLIST.md).
 
+A collab with **Volteone** (EngineHook Revamped).
+
 ## Install
 
 1. Download the zip for your processor from the release page. Not sure? Take **AVX2**.
@@ -345,7 +347,7 @@ They are credited in [NOTICE](NOTICE), and
 [docs/provenance.tsv](docs/provenance.tsv) lists the source files that hold their code. Third-party licences are in
 [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-**Special thanks to Volteone**, who helps develop Engine Hook Enhanced and makes EngineHook Revamped.
+**Engine Hook Enhanced is a collab with Volteone**, who helps develop it and makes EngineHook Revamped.
 
 The game, its engine and its assets belong to their owners. EngineHook has no
 connection with Rockstar Games, Take-Two, Microsoft or AMD. Nothing here grants

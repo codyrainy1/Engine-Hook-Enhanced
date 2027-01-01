@@ -186,8 +186,8 @@ const STEP: [u32; 2] = [12, 4];
 const WIDE: [u32; 2] = [2560, 1440];
 
 /// The camera goes over a real picture of the game: with the frame's motion
-/// told right, the model's answer is the one it gives the same picture afresh,
-/// as near as that gets. Told that nothing moves, it leaves trails.
+/// told right, nothing of the picture before is left in the model's answer. Told
+/// that nothing moves, it leaves trails.
 fn moving(device: &ID3D12Device, timeline: &dyn FenceTimeline, folder: &Path, source: &ID3D12Resource, back: &ID3D12Resource) {
     let Ok(wide) = std::fs::read(folder.join("picture.rgb")) else { return eprintln!("no picture.rgb: nothing moves") };
     assert_eq!(wide.len(), (WIDE[0] * WIDE[1] * 3) as usize);
@@ -211,7 +211,6 @@ fn moving(device: &ID3D12Device, timeline: &dyn FenceTimeline, folder: &Path, so
             timeline.wait_for(value, 30_000).unwrap();
         }
     };
-    let apart = |a: &[u32], b: &[u32]| a.iter().zip(b).map(|(a, b)| three(*a, false).iter().zip(three(*b, false)).map(|(a, b)| f64::from((a - b).abs())).sum::<f64>() / 3.0).sum::<f64>() / a.len() as f64 * 100.0;
     // (Name, the case of the menu's numbers, the size the game draws at.)
     for (name, case, render) in [("moving", 0, SIZE), ("moving-upscaled", 0, [1280, 720]), ("moving-half-size", 1, SIZE), ("moving-half-size-upscaled", 1, [1280, 720])] {
         CASE.store(case, Relaxed);
@@ -221,7 +220,7 @@ fn moving(device: &ID3D12Device, timeline: &dyn FenceTimeline, folder: &Path, so
             let of = |i: usize| half(sign * STEP[i] as f32 * render[i] as f32 / SIZE[i] as f32);
             texels(source).fill(u32::from(of(0)) | u32::from(of(1)) << 16);
             run(&mut |list| copy(list, &motion, source, DXGI_FORMAT_R16G16_FLOAT, render, true));
-            let mut one = |at: u32, reset: bool| -> Vec<u32> {
+            let one = |at: u32, reset: bool| -> Vec<u32> {
                 cut(at);
                 let picture = texture(device, SIZE, format, false).unwrap();
                 run(&mut |list| copy(list, &picture, source, format, SIZE, true));
@@ -239,9 +238,11 @@ fn moving(device: &ID3D12Device, timeline: &dyn FenceTimeline, folder: &Path, so
             for frame in 0..30 {
                 last = one(frame, frame == 0);
             }
-            let held = one(29, false);
             let fresh = one(29, true);
-            trails.push(apart(&last, &fresh));
+            let now = texels(source).to_vec();
+            cut(28);
+            trails.push(trail(&last, &fresh, texels(source), &now));
+            cut(29);
             if sign >= 0.0 {
                 save(&folder.join(format!("{name}-{}.ppm", how.replace(' ', "-"))), &last, false);
             }
@@ -249,10 +250,22 @@ fn moving(device: &ID3D12Device, timeline: &dyn FenceTimeline, folder: &Path, so
                 save(&folder.join(format!("{name}-before.ppm")), texels(source), false);
                 save(&folder.join(format!("{name}-fresh.ppm")), &fresh, false);
             }
-            eprintln!("{name}, {how}: {:.3} % from the picture made afresh, {:.3} % from the next one", trails[trails.len() - 1], apart(&last, &held));
+            eprintln!("{name}, {how}: {:.3} of the picture before is left", trails[trails.len() - 1]);
         }
-        assert!(trails[0] < trails[1] && trails[0] < trails[2], "{name}: the motion is not told right: {trails:?}");
+        assert!(trails[0] < 0.1 && trails[1] > trails[0] + 0.1, "{name}: the motion is not told right: {trails:?}");
     }
+}
+
+/// How much of the picture before is left in `made`: how alike what sets it
+/// apart from the picture made afresh and what sets the picture before apart
+/// from this one are (1: that is all it is, 0: none of it).
+fn trail(made: &[u32], fresh: &[u32], before: &[u32], now: &[u32]) -> f64 {
+    let light = |texel: u32| f64::from(three(texel, false).iter().sum::<f32>());
+    let pairs: Vec<(f64, f64)> = (0..made.len()).map(|i| (light(made[i]) - light(fresh[i]), light(before[i]) - light(now[i]))).collect();
+    let n = pairs.len() as f64;
+    let (a, b) = pairs.iter().fold((0.0, 0.0), |(a, b), pair| (a + pair.0 / n, b + pair.1 / n));
+    let (ab, aa, bb) = pairs.iter().fold((0.0, 0.0, 0.0), |(ab, aa, bb), pair| (ab + (pair.0 - a) * (pair.1 - b), aa + (pair.0 - a).powi(2), bb + (pair.1 - b).powi(2)));
+    ab / (aa * bb).sqrt().max(1e-9)
 }
 
 fn half(v: f32) -> u16 {
