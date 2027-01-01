@@ -151,6 +151,11 @@ fn check_edit(old: &str, new: &str, folder: Folder, value: Option<&str>) -> Resu
 fn replace(file: &Path, text: &str) -> Result<()> {
     // A link stays a link: its target is replaced.
     let target = std::fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    // The first choice of a program started from cargo's `target`: nobody made
+    // `EngineHook-play` beside the source code yet.
+    if let Some(folder) = target.parent() {
+        std::fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    }
     enginehook_contract::durable::save(&target, text).with_context(|| format!("writing {}", file.display()))
 }
 

@@ -327,3 +327,17 @@ fn the_gpu_validation_is_off_unless_the_file_asks() {
     assert_eq!(read("[diagnostics]\n"), (false, false));
     assert_eq!(read("[diagnostics]\ngpu_validation = true\n"), (false, true));
 }
+
+/// A program in cargo's `target` keeps its files in `EngineHook-play` beside the
+/// source code, which is not there before its first start.
+#[test]
+fn the_first_choice_makes_the_folder_it_is_kept_in() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (program, game) = (tmp.path().join("EngineHook-play"), tmp.path().join("gta"));
+    std::fs::create_dir(&game).unwrap();
+    let cfg = Config::load_from(&program, None, |_| None).unwrap();
+    assert!(!program.exists());
+    let next = cfg.set_folder_with(file::Folder::Game, Some(&game), |_| None).unwrap();
+    assert_eq!(next.game(), game);
+    assert_eq!(Config::load_from(&program, None, |_| None).unwrap().game(), game);
+}
