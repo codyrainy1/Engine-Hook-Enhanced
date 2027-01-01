@@ -1,4 +1,4 @@
-//! The Microsoft and AMD libraries EngineHook is built with: the one list of
+//! The Microsoft, AMD and NVIDIA libraries EngineHook is built with: the one list of
 //! their versions and hashes, and the download of what `vendor/` lacks.
 //!
 //! Only this crate's build script downloads. It hands the list of files that
@@ -111,6 +111,32 @@ pub const LIBRARIES: &[Library] = &[
         files: &[
             file("AGS_SDK-6.3.1/ags_lib/lib/amd_ags_x64.dll", "amd_ags_x64.dll", "482b241ea855fdd59aaa7687c385ce4165b5340857e6a0e6d15ba27ecb65ee70", Some("amd_ags_x64.dll")),
             file("AGS_SDK-6.3.1/LICENSE*", "LICENSE.txt", "23a6e8fc35de67d8c703134a6539736317438a5d9f90ab9ca9d04236ebf6ac81", Some("licenses/AGS/LICENSE.txt")),
+        ],
+    },
+    // DLSS, Ray Reconstruction, frame generation and Reflex, for NVIDIA cards. The same
+    // files as scripts/package-files/GET-FILES.cmd gets for the ready-made packages.
+    Library {
+        name: "NVIDIA Streamline 2.14.16 with DLSS (263 MB)",
+        licence: "MIT licence for Streamline, NVIDIA RTX SDKs licence for DLSS, https://github.com/NVIDIA-RTX/Streamline/tree/v2.14.16",
+        url: "https://github.com/NVIDIA-RTX/Streamline/releases/download/v2.14.16/streamline-sdk-v2.14.16.zip",
+        sha256: "32041e51db0cab709a271b72a352281b690c2abbd669a827809401a5dd23956b",
+        feature: None,
+        folder: "streamline-2.14.16",
+        files: &[
+            file("bin/x64/nvngx_dlss.dll", "nvngx_dlss.dll", "d00b5b0ab29c3ca101b70c3a5ecb3a01b7ef33766a3383a28a18623083e6123e", Some("streamline/nvngx_dlss.dll")),
+            file("bin/x64/nvngx_dlssd.dll", "nvngx_dlssd.dll", "b49435ae346f227feafe7bbe937d88277ea0ee7323975ec06488f377fdb46cee", Some("streamline/nvngx_dlssd.dll")),
+            file("bin/x64/nvngx_dlssg.dll", "nvngx_dlssg.dll", "8d59d49b36410dd6b62fef2503a5871d347415bd85d943fa0848563a95dd50c7", Some("streamline/nvngx_dlssg.dll")),
+            file("bin/x64/sl.common.dll", "sl.common.dll", "38eea3b4209afc455636ea372b5933d65fcc13becec6c84d101dcfc4d8648f75", Some("streamline/sl.common.dll")),
+            file("bin/x64/sl.dlss.dll", "sl.dlss.dll", "18871eea87c90345da97d8109faa81ea7d5840e8d99b51b55b0e46cfa177f84e", Some("streamline/sl.dlss.dll")),
+            file("bin/x64/sl.dlss_d.dll", "sl.dlss_d.dll", "8dff36fd063094eb1f659e8d4dcd52c7423859a9c4a3df3796084c48412d60ac", Some("streamline/sl.dlss_d.dll")),
+            file("bin/x64/sl.dlss_g.dll", "sl.dlss_g.dll", "3ed9538df724993bea8a050195a6a78b9c8c8a566d5b05ade477aab3c390e90f", Some("streamline/sl.dlss_g.dll")),
+            file("bin/x64/sl.interposer.dll", "sl.interposer.dll", "b1d7395aebd7b9722841d64dcf7433680020b6a8e421f851c16d5ba0c2182edf", Some("streamline/sl.interposer.dll")),
+            file("bin/x64/sl.pcl.dll", "sl.pcl.dll", "5698c38e722318681f215c9fe68e45b9bedd51378acc699d8eee26e961e57770", Some("streamline/sl.pcl.dll")),
+            file("bin/x64/sl.reflex.dll", "sl.reflex.dll", "443577e869352436ff7ec8f4d9c90418d3e95368436ce219261e0f4f07a38122", Some("streamline/sl.reflex.dll")),
+            file("bin/x64/nvngx_dlss.license.txt", "nvngx_dlss.license.txt", "3027f23ca5a46dd9cb8183fbd522983a86f64d7daac5982912bf9f214671f294", Some("streamline/nvngx_dlss.license.txt")),
+            file("bin/x64/reflex.license.txt", "reflex.license.txt", "ebf83c07fb3b2939908c3795d887afde3161c89a28ba391724efc784ce1bdabe", Some("streamline/reflex.license.txt")),
+            file("bin/x64/nis.license.txt", "nis.license.txt", "f80ecfbce8a84a5b4c1c59dc5a9f0ee9cf5a989c9fba3a9486ee874f7595a454", Some("streamline/nis.license.txt")),
+            file("license.txt", "license.txt", "7b6f23e7d6f3ad6292f9308d2b42cdc3d82ae4e9b2abb55f230279d83bedd43d", Some("streamline/license.txt")),
         ],
     },
 ];

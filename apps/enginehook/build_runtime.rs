@@ -12,6 +12,10 @@ const OWN: &[(&str, &str)] = &[
     ("enginehook.example.toml", "enginehook.example.toml"),
 ];
 
+/// The DLSS 5 file, which no maker's page has: put into the folder `dlss5` of the
+/// checkout by whoever builds, and taken from there when it is.
+const DLSS5: [(&str, &str); 2] = [("nvngx_dlssnr.dll", "dlss/nvngx_dlssnr.dll"), ("LICENSE.txt", "licenses/DLSS5/LICENSE.txt")];
+
 pub fn place() {
     let exe_dir = exe_dir();
     // From the build script of `enginehook-d3d12`, which has the libraries.
@@ -23,6 +27,14 @@ pub fn place() {
     let checkout = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for (source, beside) in OWN {
         copy(&checkout.join(source), &exe_dir.join(beside));
+    }
+    // (The folder is always there, so a file that comes later is seen.)
+    println!("cargo:rerun-if-changed={}", checkout.join("dlss5").display());
+    for (file, beside) in DLSS5 {
+        let source = checkout.join("dlss5").join(file);
+        if source.is_file() {
+            copy(&source, &exe_dir.join(beside));
+        }
     }
 }
 

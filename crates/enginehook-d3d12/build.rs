@@ -9,7 +9,7 @@
 #[path = "build_dxc.rs"]
 mod compiler;
 
-/// The Microsoft and AMD libraries, and their download.
+/// The Microsoft, AMD and NVIDIA libraries, and their download.
 #[path = "build_vendor.rs"]
 mod vendor;
 

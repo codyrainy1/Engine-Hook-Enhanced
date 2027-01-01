@@ -25,9 +25,9 @@ The log names the build in its first line and in its `start:` line:
 
 ## Libraries
 
-The build needs five libraries of Microsoft and AMD: the D3D12 Agility SDK, the
-DXC shader compiler, DirectStorage, the FidelityFX SDK and AMD GPU Services. Their versions, addresses, hashes and licences are in
-one list, `crates/enginehook-d3d12/build_vendor.rs`.
+The build needs six libraries of Microsoft, AMD and NVIDIA: the D3D12 Agility SDK, the
+DXC shader compiler, DirectStorage, the FidelityFX SDK, AMD GPU Services, and Streamline with
+DLSS. Their versions, addresses, hashes and licences are in one list, `crates/enginehook-d3d12/build_vendor.rs`.
 
 What is missing from `vendor/` is downloaded, checked against its SHA-256 and
 unpacked. What is there is used without the network, and `cargo clean` leaves it.
@@ -35,6 +35,9 @@ An interrupted download goes on at the next build. To build without a network, c
 `vendor/` from another computer.
 
 The download uses `curl` and `tar`, which are part of Windows.
+
+The DLSS 5 file `nvngx_dlssnr.dll` is not among them. Put it into the folder
+[`dlss5`](../dlss5/README.md) before the build, and the build places it too.
 
 ## Options
 

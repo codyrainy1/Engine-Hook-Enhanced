@@ -133,6 +133,13 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
+NVIDIA Streamline 2.14.16 with DLSS, DLSS Ray Reconstruction, DLSS Frame Generation and
+Reflex (streamline/). Not in this repository: the build downloads it from
+https://github.com/NVIDIA-RTX/Streamline and puts it beside the binary with NVIDIA's
+licence texts, which apply to these files: streamline/license.txt,
+streamline/nvngx_dlss.license.txt and streamline/reflex.license.txt.
+
+
 crates/enginehook-adapter/src/title_fixes/rain.rs, falling rain for dry weather types: after Larp Universal Rain Fix, https://github.com/KetcappDev/Larp-Universal-Rain-Fix.
 
 MIT License
