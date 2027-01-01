@@ -146,8 +146,8 @@ pub const LIBRARIES: &[Library] = &[
 /// `dlss5` of the checkout goes before it.
 pub const DLSS5: Library = Library {
     name: "the DLSS 5 file \"Cleaned CUDA NR\" (300 MB)",
-    licence: "MIT licence, https://github.com/codyrainy1/Engine-Hook-Enhanced/blob/dlss5-test/dlss5/LICENSE.txt",
-    url: "https://github.com/codyrainy1/Engine-Hook-Enhanced/releases/download/v3.3-dlss5-test-1/DLSS5-file.zip",
+    licence: "MIT licence, https://github.com/codyrainy1/Engine-Hook-Enhanced/blob/main/dlss5/LICENSE.txt",
+    url: "https://github.com/codyrainy1/Engine-Hook-Enhanced/releases/download/v3.3-enhanced-1/DLSS5-file.zip",
     sha256: "97db059bca818378e6eb294a22f2b0ee3a2ec12ffa212727c6e2c276ba1661f1",
     feature: None,
     folder: "dlss5-20270101",
