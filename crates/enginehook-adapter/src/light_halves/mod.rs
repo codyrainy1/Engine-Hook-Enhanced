@@ -1,5 +1,5 @@
-//! The lighting's recording job in two, which two of the title's recording threads record at the same time. Off by
-//! itself: `ENGINEHOOK_LIGHT_HALVES` (the launcher's row "Lighting on two threads") turns it on for the next start.
+//! The lighting's recording job in two, which two of the title's recording threads record at the same time. On by
+//! itself: `ENGINEHOOK_LIGHT_HALVES=0` (the launcher's row "Lighting on two threads") turns it off for the next start.
 //!
 //! The title records all of a frame's light in one job, one function of some 150 steps in a row. On a PC it is the
 //! longest job of the frame and nearly always the last one done: on an i5-14400F it took 8.7 ms of the 17.6 ms in
@@ -41,7 +41,7 @@ use std::time::{Duration, Instant};
 
 use windows_sys::Win32::System::Threading::{WaitOnAddress, WakeByAddressSingle};
 
-/// `0` or nothing: off; `1`: the cut [`OF_THE_ROW`]; `cut1`, `cut2`, `cut3`: that very cut, for trying.
+/// `0`: off; `1` or nothing: the cut [`OF_THE_ROW`]; `cut1`, `cut2`, `cut3`: that very cut, for trying.
 pub const SWITCH: &str = "ENGINEHOOK_LIGHT_HALVES";
 /// Seam of the title's changes here, in the log.
 const SEAM: &str = "policy/light-halves";
@@ -937,8 +937,8 @@ unsafe fn put<const N: usize>(base: usize) -> Result<(), String> {
 /// Which of [`PLANS`] the switch asks for.
 fn wanted(said: Option<&str>) -> Option<usize> {
     match said.map(str::trim) {
-        None | Some("" | "0" | "off") => None,
-        Some("1" | "on") => Some(OF_THE_ROW - 1),
+        Some("0" | "off") => None,
+        None | Some("" | "1" | "on") => Some(OF_THE_ROW - 1),
         Some("cut1") => Some(0),
         Some("cut2") => Some(1),
         Some("cut3") => Some(2),
@@ -1028,7 +1028,7 @@ fn whole_now() -> bool {
     GAVE_UP.load(Relaxed) || RAYS_ARE_RAW.load(Relaxed) || enginehook_settings::hub::ray_reconstruction().is_some() || one_records()
 }
 
-/// Cuts the lighting's job on the image at `base` where the player asked for it ([`SWITCH`]). Every place is compared with what is known here before
+/// Cuts the lighting's job on the image at `base` unless the player turned it off ([`SWITCH`]). Every place is compared with what is known here before
 /// anything is written; where one differs, or Windows refuses a change, the job stays whole and the log says why: nothing else hangs on it.
 ///
 /// # Safety

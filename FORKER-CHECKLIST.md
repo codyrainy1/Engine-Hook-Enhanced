@@ -322,6 +322,6 @@ State: type-checked, tested on the software adapter; not seen in the game.
 
 | What | State |
 | --- | --- |
-| The lighting's recording job in two halves (`enginehook-adapter/src/light_halves`, from Xiaohu Native 4.2.4) | Added, off by default, **not yet seen in the game**. Launcher > Game > "Lighting on two threads (test)", or `ENGINEHOOK_LIGHT_HALVES=1`; `cut1`, `cut2`, `cut3` name one cut, for trying |
+| The lighting's recording job in two halves (`enginehook-adapter/src/light_halves`, from Xiaohu Native 4.2.4) | On by default since 1 January: a tester played it twice, about 2 FPS more. Off: launcher > Game > "Lighting on two threads", or `ENGINEHOOK_LIGHT_HALVES=0`; `cut1`, `cut2`, `cut3` name one cut, for trying |
 | Where it stays whole by itself | Ray Reconstruction or Max Ray Tracing on, one recording thread, another build of the game, a place in the game's code that differs, or a first half that did not come within two seconds |
 | What to look at | Shadows, reflections, mirrors, glass and water, each with the row on and off. The log's line of each minute begins `lighting on two threads in` |

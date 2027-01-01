@@ -70,11 +70,11 @@ pub(super) const LOG: PadOption = option(
 /// Read by `enginehook_adapter::light_halves`.
 pub(super) const LIGHT: PadOption = option(
     "ENGINEHOOK_LIGHT_HALVES",
-    "Lighting on two threads (test)",
-    "New and hardly tested. The longest piece of work the processor has in a frame is shared by two threads. \
-     Can give more FPS where the processor is the limit. If shadows, reflections or glass look wrong, or the \
-     game crashes, turn it off. Does nothing with Ray Reconstruction. Works from the next start",
-    &[("Off", None), ("On", Some("1"))],
+    "Lighting on two threads",
+    "The longest piece of work the processor has in a frame is shared by two threads. \
+     Can give a little more FPS where the processor is the limit. If shadows, reflections or glass look wrong, \
+     or the game crashes, turn it off. Does nothing with Ray Reconstruction. Works from the next start",
+    &[("Off", Some("0")), ("On", None)],
 );
 
 /// The options of this file that are on other pages than Controls.

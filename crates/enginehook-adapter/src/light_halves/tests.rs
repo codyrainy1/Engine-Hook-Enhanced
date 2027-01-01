@@ -606,3 +606,11 @@ fn it_stays_whole_unless_asked() {
     let row = Some(OF_THE_ROW - 1);
     assert_eq!(said.map(wanted), [None, None, None, None, None, None, row, row, Some(0), Some(1), Some(2)]);
 }
+
+#[test]
+fn it_is_on_unless_it_is_turned_off() {
+    let row = Some(OF_THE_ROW - 1);
+    assert_eq!([None, Some(""), Some("1"), Some("on")].map(wanted), [row; 4]);
+    assert_eq!([Some("0"), Some("off"), Some("nonsense")].map(wanted), [None; 3]);
+    assert_eq!([Some("cut1"), Some("cut2"), Some("cut3")].map(wanted), [Some(0), Some(1), Some(2)]);
+}
