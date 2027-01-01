@@ -584,7 +584,7 @@ impl PresentLane {
             let white = enginehook_contract::hdr::output().filter(|_| self.colour == HostColour::Hdr10).map(|screen| screen.white_nits);
             // SAFETY: an open direct list of the lane's; the title's plane is
             // in `COMMON` ([`SOURCE_LAYOUT`]) and lives until the list ran.
-            unsafe { crate::neural::over(&device?, &list, base.resource, white, inputs.as_ref(), &mut pair.keeps) }
+            unsafe { crate::neural::over(&device?, &list, &*self.timeline, base.resource, white, inputs.as_ref(), &mut pair.keeps) }
         });
         let base = LanePlane { resource: worked.as_ref().map_or(base.resource, |(picture, _)| picture), ..base };
         // SAFETY: a live texture, the title's or ours.

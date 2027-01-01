@@ -234,6 +234,7 @@ impl EngineTimeline {
                 push(&mut state, queue, Item { work: Some(Work::Lists(held)), gpu: true, ..bare() })?
             }
             Submit::Batch(batch) => self.push_batch(&mut state, queue, batch)?,
+            Submit::Aside(aside) => push(&mut state, queue, Item { work: Some(Work::Aside(aside.clone())), gpu: true, ..bare() })?,
         };
         self.promised[index(queue)].store(value, Ordering::Release);
         booked(value);
@@ -363,6 +364,7 @@ impl EngineTimeline {
         let work = |work: Option<&Work>| match work {
             Some(Work::Lists(lists)) => format!("{} lists", lists.len()),
             Some(Work::Present(_)) => "a present".to_owned(),
+            Some(Work::Aside(_)) => "a wait for a queue of ours".to_owned(),
             None => "no work".to_owned(),
         };
         let since = |kept: &Kept| {

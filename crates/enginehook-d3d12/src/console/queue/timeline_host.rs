@@ -12,6 +12,7 @@ use windows::Win32::Graphics::Direct3D12::{ID3D12CommandList, ID3D12CommandQueue
 use super::clock::QueueClock;
 use super::ledger;
 use crate::error::{Error, Result};
+use crate::fence::Aside;
 use crate::present::PresentCall;
 use crate::queue::{Queue, QueueKindTag};
 use crate::resource::upload::UploadTimeline;
@@ -30,6 +31,8 @@ pub(crate) enum Work {
     Lists(Vec<Option<ID3D12CommandList>>),
     /// The `Present` call; the timeline gives it back to its caller.
     Present(PresentCall),
+    /// The place of another queue's work ([`Aside`]).
+    Aside(Aside),
 }
 
 /// One engine queue as the timeline drives it, whichever kind it is.
@@ -219,6 +222,12 @@ impl Host for Queues<'_> {
                 Ok(())
             }
             Work::Present(_) => Err(refused(HOST, format!("a present was handed to {queue} as work"))),
+            Work::Aside(Aside { fence, ahead, done }) => {
+                self.flush()?;
+                let native = self.clock(queue)?.owner();
+                // SAFETY: a live queue and fence; the GPU waits, the CPU does not.
+                unsafe { native.Signal(&fence, ahead).and_then(|()| native.Wait(&fence, done)) }.map_err(|why| refused(HOST, format!("aside {queue}: {why}")))
+            }
         }
     }
 

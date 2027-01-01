@@ -11,15 +11,15 @@ use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_WITH_ALTERED_SE
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
 use windows::core::{Interface, PCSTR, PCWSTR};
 
-use super::files;
+use super::{files, own};
 
 pub(super) type Params = c_void;
 type Init = unsafe extern "C" fn(*const u8, i32, *const u8, *const u16, *mut c_void, u32, *const Info) -> u32;
-type GetParams = unsafe extern "C" fn(*mut *mut Params) -> u32;
-type Destroy = unsafe extern "C" fn(*mut Params) -> u32;
-type Create = unsafe extern "C" fn(*mut c_void, i32, *mut Params, *mut *mut c_void) -> u32;
-type Evaluate = unsafe extern "C" fn(*mut c_void, *const c_void, *const Params, *const c_void) -> u32;
-type Release = unsafe extern "C" fn(*mut c_void) -> u32;
+pub(super) type GetParams = unsafe extern "C" fn(*mut *mut Params) -> u32;
+pub(super) type Destroy = unsafe extern "C" fn(*mut Params) -> u32;
+pub(super) type Create = unsafe extern "C" fn(*mut c_void, i32, *mut Params, *mut *mut c_void) -> u32;
+pub(super) type Evaluate = unsafe extern "C" fn(*mut c_void, *const c_void, *const Params, *const c_void) -> u32;
+pub(super) type Release = unsafe extern "C" fn(*mut c_void) -> u32;
 
 /// `NVSDK_NGX_FeatureCommonInfo`.
 #[repr(C)]
@@ -78,11 +78,11 @@ impl Map {
         well(said).then_some(out as u32)
     }
 
-    fn get_i32(self, name: &CStr) -> Option<u32> {
+    pub(super) fn get_i32(self, name: &CStr) -> Option<u32> {
         self.get(slot::GET_I32, name)
     }
 
-    fn get_u32(self, name: &CStr) -> Option<u32> {
+    pub(super) fn get_u32(self, name: &CStr) -> Option<u32> {
         self.get(slot::GET_U32, name)
     }
 }
@@ -93,7 +93,7 @@ pub(super) fn well(said: u32) -> bool {
 }
 
 /// A failure's name in `nvsdk_ngx_defs.h`.
-fn meaning(said: u32) -> &'static str {
+pub(super) fn meaning(said: u32) -> &'static str {
     match said & 0xF_FFFF {
         0x1 => "feature not supported",
         0x2 => "platform error",
@@ -120,18 +120,21 @@ pub(super) enum Kind {
     Neural = 18,
 }
 
-struct Ngx {
-    allocate: GetParams,
-    destroy: Destroy,
-    create: Create,
-    evaluate: Evaluate,
-    release: Release,
+pub(super) struct Ngx {
+    pub(super) allocate: GetParams,
+    pub(super) destroy: Destroy,
+    pub(super) create: Create,
+    pub(super) evaluate: Evaluate,
+    pub(super) release: Release,
 }
 
 /// What this card and driver have, or why not.
 struct There {
     ngx: Ngx,
     neural: Result<(), String>,
+    /// The functions are those of a file this program loaded itself
+    /// ([`own`]); NVIDIA's library has no part in it.
+    own: bool,
 }
 
 static THERE: OnceLock<Result<There, String>> = OnceLock::new();
@@ -151,7 +154,12 @@ pub(super) fn neural() -> Result<(), String> {
     there()?.neural.clone()
 }
 
-fn wide(text: &str) -> Vec<u16> {
+/// Whether the model is a file's of its own ([`own`]).
+pub(super) fn is_own() -> bool {
+    there().is_ok_and(|there| there.own)
+}
+
+pub(super) fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
@@ -176,8 +184,20 @@ fn libraries() -> Vec<String> {
 
 /// Gets the driver's library ready, once.
 pub(super) fn prepare(device: &ID3D12Device) {
+    prepare_from(device, files::folders);
+}
+
+pub(super) fn prepare_from(device: &ID3D12Device, folders: impl FnOnce() -> Vec<PathBuf>) {
     THERE.get_or_init(|| {
-        let folders = files::folders();
+        let folders = folders();
+        if let Some(file) = files::stand_in(&folders) {
+            let made = own::begin(device, &file).map(|ngx| There { ngx, neural: Ok(()), own: true });
+            match &made {
+                Ok(_) => tracing::info!(?file, log = ?own::log_file(), "neural rendering: an engine of its own, not NVIDIA's file; this program loads it itself, and it is ready"),
+                Err(why) => tracing::warn!(?file, "neural rendering: an engine of its own, not NVIDIA's file: not to be had: {why}"),
+            }
+            return made;
+        }
         let made = match files::found(&folders) {
             true => {
                 let _one = one();
@@ -248,6 +268,7 @@ fn begin(device: &ID3D12Device, folders: &[PathBuf]) -> Result<There, String> {
             _ => Ok(()),
         },
         ngx,
+        own: false,
     };
     // SAFETY: what it made for us.
     unsafe { (there.ngx.destroy)(can) };
@@ -264,8 +285,8 @@ pub(super) struct Feature {
 impl Feature {
     /// `list` is open and a direct one; `fill` tells what it is made for.
     pub(super) fn new(kind: Kind, list: &impl Interface, fill: impl FnOnce(Map)) -> Result<Feature, String> {
-        let ngx = &there()?.ngx;
-        let _one = one();
+        let There { ngx, own, .. } = there()?;
+        let _one = (!own).then(one);
         let mut params = std::ptr::null_mut();
         // SAFETY: a place for the answer.
         let said = unsafe { (ngx.allocate)(&mut params) };
@@ -282,9 +303,24 @@ impl Feature {
         if !well(said) || handle.is_null() {
             // SAFETY: made just now.
             unsafe { (ngx.destroy)(params) };
+            if *own {
+                return Err(format!("the file does not make it ({said:#x}, {}){}", meaning(said), own::its_words()));
+            }
             return Err(format!("the library does not make it ({said:#x}, {}); NVIDIA has it for RTX 50 cards with a recent driver", meaning(said)));
         }
-        Ok(Feature { handle: handle as usize, params: params as usize })
+        let made = Feature { handle: handle as usize, params: params as usize };
+        made.runs()?;
+        Ok(made)
+    }
+
+    /// A file of its own says yes to everything, and hands the picture back as it
+    /// came where its network cannot run. Whether it can, it writes down.
+    fn runs(&self) -> Result<(), String> {
+        let map = Map(self.params as *mut Params);
+        match is_own() && map.get_i32(c"CompactNR.Running") == Some(0) {
+            true => Err(format!("the file's network does not run on this card{}", own::its_words())),
+            false => Ok(()),
+        }
     }
 
     /// Records its work, once for each step `fill` says yes to.
@@ -294,8 +330,8 @@ impl Feature {
     /// (read: a shader resource; written: an unordered access) and lives, as
     /// does this, until the list has run.
     pub(super) unsafe fn evaluate(&self, list: &impl Interface, mut fill: impl FnMut(Map, usize) -> bool) -> Result<(), String> {
-        let ngx = &there()?.ngx;
-        let _one = one();
+        let There { ngx, own, .. } = there()?;
+        let _one = (!own).then(one);
         let map = Map(self.params as *mut Params);
         for step in 0.. {
             if !fill(map, step) {
@@ -304,17 +340,18 @@ impl Feature {
             // SAFETY: the caller's.
             let said = unsafe { (ngx.evaluate)(list.as_raw(), self.handle as *const c_void, map.0, std::ptr::null()) };
             if !well(said) {
-                return Err(format!("the library refuses a picture ({said:#x}, {})", meaning(said)));
+                let words = if *own { own::its_words() } else { String::new() };
+                return Err(format!("the library refuses a picture ({said:#x}, {}){words}", meaning(said)));
             }
         }
-        Ok(())
+        self.runs()
     }
 }
 
 impl Drop for Feature {
     fn drop(&mut self) {
         let Ok(there) = there() else { return };
-        let _one = one();
+        let _one = (!there.own).then(one);
         // SAFETY: made by the library for us; no list uses it any more.
         unsafe {
             (there.ngx.release)(self.handle as *mut c_void);

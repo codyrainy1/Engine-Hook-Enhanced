@@ -422,6 +422,17 @@ pub enum Submit<'s, 'l> {
     Lists(&'s [Option<ID3D12CommandList>]),
     /// A batch of the title.
     Batch(&'s Batch<'s, 'l>),
+    /// Work of another queue has its place here.
+    Aside(Aside),
+}
+
+/// The place of another queue's work among a queue's own: the fence says `ahead`
+/// once all before it ran, and nothing behind it runs before the fence says `done`.
+#[derive(Clone)]
+pub struct Aside {
+    pub fence: windows::Win32::Graphics::Direct3D12::ID3D12Fence,
+    pub ahead: u64,
+    pub done: u64,
 }
 
 /// The direct queue's fence domain as the callers that submit on it see it.

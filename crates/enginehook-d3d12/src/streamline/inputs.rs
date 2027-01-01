@@ -101,6 +101,34 @@ impl Inputs {
     }
 }
 
+#[cfg(test)]
+impl Inputs {
+    /// A frame that stands still, for a test on the card.
+    pub(crate) fn of_a_test(depth: ID3D12Resource, motion: ID3D12Resource, render: [u32; 2], reset: bool) -> Inputs {
+        let none = super::dlss::Given { resource: std::ptr::null_mut(), state: 0 };
+        let request = Request {
+            color: none,
+            depth: none,
+            motion: none,
+            exposure: None,
+            output: none,
+            flags: 8,
+            render,
+            size: render,
+            jitter: [0.0; 2],
+            vector_scale: [1.0; 2],
+            pre_exposure: 1.0,
+            frame_ms: 16.0,
+            reactive: None,
+            transparency: None,
+            reset,
+            planes: [10000.0, 0.15],
+            fov: 0.8,
+        };
+        Inputs { set: Arc::new(Set { depth, motion, of: [render; 2] }), request, view: request.view().unwrap(), reset }
+    }
+}
+
 // SAFETY: the request's pointers are not used after the request (only its
 // numbers are); the set is free-threaded.
 unsafe impl Send for Inputs {}

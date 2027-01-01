@@ -8,14 +8,18 @@
 //! one of eight bits, and its change is laid on the picture
 //! (`shaders/dlss_neural.hlsl`).
 //!
-//! From Darner's `render/neural.rs` (GPL-3.0-or-later). Only NVIDIA's own
-//! signed `nvngx_dlssnr.dll` is used, and only through the driver's library.
+//! From Darner's `render/neural.rs` (GPL-3.0-or-later). NVIDIA's own
+//! `nvngx_dlssnr.dll` is used through the driver's library alone, which has the
+//! last word on it. A file of that name that is an engine of its own is loaded
+//! by this program itself ([`own`]) and works on a queue beside ([`side`]).
 //! Nothing of this is loaded or asked before it is switched on.
 
 pub(crate) mod files;
 pub(crate) mod ngx;
 pub mod options;
+mod own;
 mod passes;
+mod side;
 
 use std::any::Any;
 use std::ffi::CStr;
@@ -30,11 +34,13 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_F3};
 use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
+use crate::fence::FenceTimeline;
 use crate::idle::Left;
 use crate::streamline::inputs::Inputs;
 use ngx::{Kind, Map};
 use options::Options;
 use passes::{Is, Seen, texture, turn};
+use side::Side;
 
 static PROGRAM: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/dlss_neural.dxil"));
 /// What the model reads and writes when it does not get the picture itself.
@@ -354,7 +360,9 @@ fn model(list: &ID3D12GraphicsCommandList7, [width, height]: [u32; 2]) -> Result
 /// # Safety
 /// An open list; `color` and the frame's copies are at home, `out` is
 /// [`Is::Written`], and all live until it has run, as does `model`.
-unsafe fn evaluate(model: &ngx::Feature, list: &ID3D12GraphicsCommandList7, color: &ID3D12Resource, out: &ID3D12Resource, size: [u32; 2], inputs: &Inputs, options: &Options, reset: bool) -> Result<(), String> {
+/// `beside`: the queue an engine of its own works on, behind `list`.
+#[allow(clippy::too_many_arguments)]
+unsafe fn evaluate(beside: Option<&ID3D12CommandQueue>, model: &ngx::Feature, list: &ID3D12GraphicsCommandList7, color: &ID3D12Resource, out: &ID3D12Resource, size: [u32; 2], inputs: &Inputs, options: &Options, reset: bool) -> Result<(), String> {
     let said = inputs.said();
     let (depth, motion) = inputs.copies();
     let fill = |map: Map, step: usize| {
@@ -393,11 +401,17 @@ unsafe fn evaluate(model: &ngx::Feature, list: &ID3D12GraphicsCommandList7, colo
             (c"DLSSNR.Enabled", 1),
             (c"DLSSNR.Reset", reset.into()),
             (c"DLSSNR.DepthInverted", said.inverted.into()),
-            (c"DLSSNR.Style", 1),
-            (c"DLSSNR.UseAutoMask", 0),
             (c"DLSSNR.UICorrection", 0),
         ] {
             map.u32(name, value);
+        }
+        if beside.is_some() {
+            // Its style and mask are its own. It has another name for the tone.
+            map.resource(c"DLSSNR.Queue", beside);
+            map.f32(c"CompactNR.Tone", options.neural_tone);
+        } else {
+            map.u32(c"DLSSNR.Style", 1);
+            map.u32(c"DLSSNR.UseAutoMask", 0);
         }
         true
     };
@@ -439,6 +453,8 @@ struct Made {
     /// picture itself.
     between: Option<[ID3D12Resource; 2]>,
     out: ID3D12Resource,
+    /// Where an engine of its own works.
+    side: Option<Side>,
 }
 
 // SAFETY: D3D12's objects are free-threaded, and the library's are used
@@ -468,13 +484,16 @@ impl Session {
 
     fn make(&mut self, device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, key: Key, seen: DXGI_FORMAT) -> Result<Arc<Made>, String> {
         // The library has no views in a typeless texture's own format.
-        let between = if key.hdr || key.laid || key.work != key.size || key.format != seen.0 {
+        // An engine of its own takes eight bits alone.
+        let own = ngx::is_own();
+        let between = if key.hdr || key.laid || key.work != key.size || key.format != seen.0 || own && seen == DXGI_FORMAT_R10G10B10A2_UNORM {
             Some([texture(device, key.work, PROXY, true)?, texture(device, key.work, PROXY, true)?])
         } else {
             None
         };
-        let made = Arc::new(Made { key, out: texture(device, key.size, seen, true)?, model: model(list, key.work)?, between });
-        tracing::info!(size = ?key.size, format = key.format, hdr = key.hdr, works_at = ?key.work, "neural rendering: the model is made");
+        let side = own.then(|| Side::new(device)).transpose()?;
+        let made = Arc::new(Made { key, side, out: texture(device, key.size, seen, true)?, model: model(list, key.work)?, between });
+        tracing::info!(size = ?key.size, format = key.format, hdr = key.hdr, works_at = ?key.work, own, "neural rendering: the model is made");
         self.made = Some(made.clone());
         self.last = None;
         Ok(made)
@@ -485,6 +504,7 @@ impl Session {
 /// `white`: the picture is HDR10, and white is so many nits. What to show in
 /// its place, at home when the list has run, and the format to see it in;
 /// none: the picture itself. `keeps`: what has to live until the list ran.
+/// `timeline`: that of the queue `list` goes to next, for an engine of its own.
 ///
 /// # Safety
 /// `picture` is at home and lives until the list has run; the caller sets
@@ -492,6 +512,7 @@ impl Session {
 pub(crate) unsafe fn over(
     device: &ID3D12Device,
     list: &ID3D12GraphicsCommandList7,
+    timeline: &dyn FenceTimeline,
     picture: &ID3D12Resource,
     white: Option<f32>,
     inputs: Option<&Inputs>,
@@ -557,7 +578,7 @@ pub(crate) unsafe fn over(
         keeps.push(inputs.kept());
         // SAFETY: the caller's; what is ours is kept with the list, and is at
         // home between presents.
-        unsafe { made.work(device, list, (picture, seen), white, inputs, &options, reset) }?;
+        unsafe { made.work(device, list, timeline, (picture, seen), white, inputs, &options, reset) }?;
         Ok(made.out.clone())
     });
     match done {
@@ -582,12 +603,16 @@ impl Made {
     /// # Safety
     /// As [`over`]; this and the frame's copies live until the list has run.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn work(&self, device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, picture: Seen, white: Option<f32>, inputs: &Inputs, options: &Options, reset: bool) -> Result<(), String> {
+    unsafe fn work(&self, device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, timeline: &dyn FenceTimeline, picture: Seen, white: Option<f32>, inputs: &Inputs, options: &Options, reset: bool) -> Result<(), String> {
+        if let Some(side) = &self.side {
+            // SAFETY: the caller's.
+            return unsafe { self.work_beside(side, device, list, timeline, picture, white, inputs, options, reset) };
+        }
         let answer = |from: &ID3D12Resource, into: &ID3D12Resource, size: [u32; 2]| {
             turn(list, &[into], Is::Home, Is::Written);
             // SAFETY: the caller's; turned before it is written and back
             // before it is read.
-            let done = unsafe { evaluate(&self.model, list, from, into, size, inputs, options, reset) };
+            let done = unsafe { evaluate(None, &self.model, list, from, into, size, inputs, options, reset) };
             turn(list, &[into], Is::Written, Is::Home);
             done
         };
@@ -602,6 +627,42 @@ impl Made {
         pass(&[picture], (shown, PROXY), self.key.work, false);
         answer(shown, given, self.key.work)?;
         pass(&[picture, (shown, PROXY), (given, PROXY)], (&self.out, picture.1), self.key.size, true);
+        Ok(())
+    }
+
+    /// [`Made::work`] for an engine of its own: what it is shown is made in a list
+    /// that goes ahead, it works on the queue beside, and `list` has the rest.
+    ///
+    /// # Safety
+    /// As [`over`]; this and the frame's copies live until `list` has run.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn work_beside(&self, side: &Side, device: &ID3D12Device, list: &ID3D12GraphicsCommandList7, timeline: &dyn FenceTimeline, picture: Seen, white: Option<f32>, inputs: &Inputs, options: &Options, reset: bool) -> Result<(), String> {
+        let bridge = bridge(device)?;
+        let pass = |list: &ID3D12GraphicsCommandList7, read: &[Seen], into: Seen, over: [u32; 2], resolve: bool| {
+            turn(list, &[into.0], Is::Home, Is::Written);
+            // SAFETY: the caller's; turned before it is written and back before
+            // it is read.
+            unsafe { bridge.pass(list, read, into, over, constants(&self.key, white, resolve, options.neural_colour)) };
+            turn(list, &[into.0], Is::Written, Is::Home);
+        };
+        let (from, into, size) = match &self.between {
+            Some([shown, given]) => (shown, given, self.key.work),
+            None => (picture.0, &self.out, self.key.size),
+        };
+        let (front, number) = side.open()?;
+        if self.between.is_some() {
+            pass(&front, &[picture], (from, PROXY), self.key.work, false);
+        }
+        turn(&front, &[into], Is::Home, Is::Written);
+        let working = side.send(number, timeline)?;
+        // SAFETY: the front list is ahead of it on the card; the rest is the caller's.
+        let done = unsafe { evaluate(Some(side.queue()), &self.model, &front, from, into, size, inputs, options, reset) };
+        drop(working);
+        done?;
+        turn(list, &[into], Is::Written, Is::Home);
+        if self.between.is_some() {
+            pass(list, &[picture, (from, PROXY), (into, PROXY)], (&self.out, picture.1), self.key.size, true);
+        }
         Ok(())
     }
 }
@@ -621,6 +682,9 @@ fn constants(key: &Key, white: Option<f32>, resolve: bool, colour: f32) -> Const
     }
 }
 
+#[cfg(test)]
+#[path = "neural/card_tests.rs"]
+mod card_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

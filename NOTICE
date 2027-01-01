@@ -358,3 +358,6 @@ GPL-3.0-or-later), a fork of VIctory:
                                                 brought in by Ibn_razzi, the cut moved and
                                                 its faults named by Sinkleberg; the job's
                                                 view and words by skuza, uttogg and iPixzl
+
+DLSS 5 with an engine of its own (enginehook-d3d12/src/neural/own.rs, side.rs) speaks the
+interface of "Cleaned CUDA NR" (MIT). None of its code, and no model, is in this copy.
