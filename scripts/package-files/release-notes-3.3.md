@@ -1,8 +1,15 @@
 # Engine Hook Enhanced 3.3
 
-**This is a test version.** It moves the whole fork onto the newest original EngineHook (3.4.0) and keeps our own features. Players have started it by now, but what is new in the newest zips has only passed automatic tests. If 3.2 runs well for you, copy your saves before you try this one.
+**This is a test version.** It moves the whole fork onto the newest original EngineHook (3.4.0) and keeps our own features. Players have started it by now, but what is new in the newest zips was hardly played yet. If 3.2 runs well for you, copy your saves before you try this one.
 
-**Zips replaced on 31 December, evening. Take the new one if you use DLSS, HDR, a PlayStation controller or a PS5 Pro preset, miss 4K, or your game did not start.**
+**Zips replaced on 1 January.** To update, close the game and unpack the new zip over the old folder. Keep `data`.
+- **New: DLSS 5 with the open-source file** ("Cleaned CUDA NR"), on RTX 20 cards and newer. How to turn it on is under "DLSS 5" below. Its settings are in F10 > Display: strength, clarity, contrast, colours, working size, and new **style**, **skin detail** and **auto mask**. They start at the values its developer recommends. The three new ones were not tried in the game yet.
+- **PlayStation controllers:** the program stopped reading the controller while it sent rumble or light to it, for up to 0.1 seconds. It now keeps reading. Not confirmed by a player yet: if you had input lag, please say whether it is better.
+- **Lighting on two threads**, on by default. It helps a little where the processor is the limit: about 2 FPS for one tester. Off: launcher > Game.
+- **Building from source:** the build gets NVIDIA's DLSS files and the DLSS 5 file by itself, and makes the folder `EngineHook-play`. A file `play-folder.txt` gives that folder another name.
+- A collab with **Volteone**, who helps develop Engine Hook Enhanced and makes EngineHook Revamped.
+
+**In the zips since 31 December, evening:**
 - **Fixed: the game stopped at its start** with `fsr4-patch-failed` (0xC0000409) on some PCs. It depended on where Windows put the game in memory, so with an older zip it can take several restarts of the PC until it works.
 - **Fixed: "Smoother LOD changes" stopped the game at its start** with `title-fixes-site-bytes` (0xC0000409), on every PC. It and the fix "Trees at every distance" changed the same place in the game. With an older zip, leave the setting off.
 - **Fixed: the RenoDX rows in HDR.** They put a second tone mapping over a picture the game had already finished: dark parts went black and bright parts lost half their light. Now nothing changes until you move a row.
@@ -36,6 +43,7 @@ You need **one** zip. It goes by your **processor (CPU)**, not by your graphics 
 | **AMD Ryzen 9000** desktop, for example 9600X, 9800X3D, 9950X3D | `Engine-Hook-Enhanced-Zen5.zip` |
 | **AMD Ryzen AI 300, AI 400, AI Max** laptop | `Engine-Hook-Enhanced-Zen5.zip` |
 | **Not sure, or not in this list** | `Engine-Hook-Enhanced-AVX2.zip` |
+| **DLSS 5 ready to go**, AMD Ryzen 5000 and newer | `Engine-Hook-Enhanced-Zen3-DLSS5.zip` |
 
 - **AVX2 works on every processor in this table.** The others are the same program, made for newer AMD processors. We have not measured how much faster they are.
 - **It closes at once without a message?** The zip is for a newer processor than yours. Take AVX2.
@@ -43,6 +51,19 @@ You need **one** zip. It goes by your **processor (CPU)**, not by your graphics 
 - **Where do I see my processor?** Press Ctrl+Shift+Esc > **Performance** > **CPU**. The name is at the top right.
 
 You also need Windows 11 64-bit, an NVIDIA RTX card with a recent driver, 32 GB of memory and your own copy of the game.
+
+## DLSS 5
+
+1. Take `Engine-Hook-Enhanced-Zen3-DLSS5.zip`, which has the file inside. Or, for any other version, unpack `DLSS5-file.zip` into your EngineHook folder, beside `enginehook.exe`.
+2. Get NVIDIA's DLSS files: choose DLSS in the launcher, or run `GET-FILES.cmd`.
+3. In the game: F10 > Display > upscaler **DLSS**.
+4. **Ctrl+F3** turns DLSS 5 on and off. It is off until you do.
+5. **F9** says how it stands: `+ DLSS 5` it runs; `DLSS 5 waits` there is no game picture yet, or no upscaler is on; `DLSS 5 refused` it failed, and the log says why.
+
+- **It costs FPS:** about 6 to 10 ms a frame at 1080p on an RTX 3080, more at higher resolutions. A lower **DLSS 5 working size** makes it cheaper.
+- **It needs graphics memory.** With 8 GB expect it to be tight.
+- **Overclocked card?** Set it back to normal first. DLSS 5 works the card hard, and an overclock that holds in other games can crash the PC here.
+- DLSS 5 together with frame generation was not tested.
 
 ## New install
 
@@ -145,11 +166,14 @@ Six of the automatic tests fail on the build PC every time, and one more now and
 
 | Zip | SHA-256 |
 |---|---|
-| `Engine-Hook-Enhanced-AVX2.zip` | `911db8df2401ffbbd459694534b4dfac131fab5aca13f483d9cf636e7a250ade` |
-| `Engine-Hook-Enhanced-Zen3.zip` | `3c263b1b7bc5b54a45e892014ab34704c91bb49d260d43a22490c1102da014ab` |
-| `Engine-Hook-Enhanced-Zen4.zip` | `a2934d24221773913ef666958029648ceecda25b57dabee3ea3f871a965a10bc` |
-| `Engine-Hook-Enhanced-Zen5.zip` | `ec09de2df37d15aae84282c4875194c14d59008fb0c1f281ff112c680ddbc71f` |
+| `Engine-Hook-Enhanced-AVX2.zip` | `0abb25b7e19d61c898223995a2e781a4eb1bd6e1274356afb7f2c98e5cb186e4` |
+| `Engine-Hook-Enhanced-Zen3.zip` | `b5797909bac36d043a70861bc4620608cecf0fdf64293feedab5dd63a0d4f4c6` |
+| `Engine-Hook-Enhanced-Zen4.zip` | `1d240c1d1cd06cedf34605d2d27474a1cb27077f237f9f12c7982ef9e1edaadd` |
+| `Engine-Hook-Enhanced-Zen5.zip` | `e1b536233853f239eb51f3cfc59ded6886f6f8e02080ab02a0dbce2d4aebb805` |
+| `Engine-Hook-Enhanced-Zen3-DLSS5.zip` | `c3aace2ba276a99fb0f6c60130cbfd41235931643618a8e07163e8364e2f86c1` |
+| `DLSS5-file.zip` | `97db059bca818378e6eb294a22f2b0ee3a2ec12ffa212727c6e2c276ba1661f1` |
+| `Engine-Hook-Enhanced-Zen3-DLSS5-Source.zip` | `5300582a9c646602563cb0b30bccad2815019a92f5ef77921e2d8cf2d33cb071` |
 
-NVIDIA's files and game files are not included. The mods folder holds programs of other people; `--no-mods` starts without them.
+NVIDIA's files and game files are not included. `Engine-Hook-Enhanced-Zen3-DLSS5-Source.zip` is the source of these zips with the DLSS 5 file and a build script, for people who want to build it themselves. The mods folder holds programs of other people; `--no-mods` starts without them.
 
-**Thanks** to the EngineHook team, to Volteone and everyone behind EngineHook Revamped, Darner, nevardasilva (EngineHook-RR), Tequila, larp, ittrrr, Kam471, and all who send logs. Full credits: NOTICE. Licence: GPL-3.0-or-later. The source of this version is in this repository.
+**Thanks** to the EngineHook team, to Volteone and everyone behind EngineHook Revamped, Darner, the makers of "Cleaned CUDA NR", nevardasilva (EngineHook-RR), Tequila, larp, ittrrr, Kam471, and all who send logs. Full credits: NOTICE. Licence: GPL-3.0-or-later. The source of this version is the branch `main` of this repository; GitHub's own "Source code" files below are of the first 3.3.

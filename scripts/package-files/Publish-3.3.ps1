@@ -1,22 +1,35 @@
-# Makes the release 3.3 on GitHub: the four checked zips of the folder release-3.3 and release-notes-3.3.md.
+# Makes the release 3.3 on GitHub: the checked zips of 1 January (folder test-build-dlss5), the source with DLSS 5, and release-notes-3.3.md.
+# The zips of 31 December stay on this PC in the folder release-3.3.
 # The release of 3.2 is not touched. Uses your own GitHub sign-in (gh).
 $ErrorActionPreference = 'Stop'
 $repo = 'codyrainy1/Engine-Hook-Enhanced'
 $tag = 'v3.3-enhanced-1'
 $branch = 'main'
 $sha = [ordered]@{
-    AVX2 = '911db8df2401ffbbd459694534b4dfac131fab5aca13f483d9cf636e7a250ade'
-    Zen3 = '3c263b1b7bc5b54a45e892014ab34704c91bb49d260d43a22490c1102da014ab'
-    Zen4 = 'a2934d24221773913ef666958029648ceecda25b57dabee3ea3f871a965a10bc'
-    Zen5 = 'ec09de2df37d15aae84282c4875194c14d59008fb0c1f281ff112c680ddbc71f'
+    AVX2 = '0abb25b7e19d61c898223995a2e781a4eb1bd6e1274356afb7f2c98e5cb186e4'
+    Zen3 = 'b5797909bac36d043a70861bc4620608cecf0fdf64293feedab5dd63a0d4f4c6'
+    Zen4 = '1d240c1d1cd06cedf34605d2d27474a1cb27077f237f9f12c7982ef9e1edaadd'
+    Zen5 = 'e1b536233853f239eb51f3cfc59ded6886f6f8e02080ab02a0dbce2d4aebb805'
+}
+# With the DLSS 5 file in it, that file alone (the build from source downloads it from this page), and the source with it.
+$more = [ordered]@{
+    'Engine-Hook-Enhanced-Zen3-DLSS5.zip' = 'c3aace2ba276a99fb0f6c60130cbfd41235931643618a8e07163e8364e2f86c1'
+    'DLSS5-file.zip' = '97db059bca818378e6eb294a22f2b0ee3a2ec12ffa212727c6e2c276ba1661f1'
+    'Engine-Hook-Enhanced-Zen3-DLSS5-Source.zip' = '5300582a9c646602563cb0b30bccad2815019a92f5ef77921e2d8cf2d33cb071'
 }
 $notes = Join-Path $PSScriptRoot 'release-notes-3.3.md'
 if (-not (Test-Path -LiteralPath $notes)) { throw 'release-notes-3.3.md is missing.' }
 $files = foreach ($k in $sha.Keys) {
-    $f = Join-Path $PSScriptRoot "..\release-3.3\Engine-Hook-Enhanced-$k.zip"
+    $f = Join-Path $PSScriptRoot "..\test-build-dlss5\Engine-Hook-Enhanced-$k.zip"
     if (-not (Test-Path -LiteralPath $f) -or (Get-FileHash -LiteralPath $f).Hash -ne $sha[$k]) { throw "$k is not the checked file. Nothing was put online." }
     (Resolve-Path -LiteralPath $f).Path
 }
+$files = @($files) + @(foreach ($name in $more.Keys) {
+    $f = Join-Path $PSScriptRoot "..\test-build-dlss5\$name"
+    if ($name -like '*-Source.zip') { $f = Join-Path $PSScriptRoot "..\$name" }
+    if (-not (Test-Path -LiteralPath $f) -or (Get-FileHash -LiteralPath $f).Hash -ne $more[$name]) { throw "$name is not the checked file. Nothing was put online." }
+    (Resolve-Path -LiteralPath $f).Path
+})
 $gh = (Get-Command gh -ErrorAction SilentlyContinue).Source
 if (-not $gh) { $gh = "$env:ProgramFiles\GitHub CLI\gh.exe" }
 if (-not (Test-Path -LiteralPath $gh)) {
@@ -35,11 +48,11 @@ if (-not $signedIn) {
 }
 # (Again: a word on the error stream is no end. The answers are looked at one by one.)
 $ErrorActionPreference = 'Continue'
-& $gh api "repos/$repo/contents/scripts/package-files/Publish-3.3.ps1?ref=$branch" *> $null
+& $gh api "repos/$repo/contents/dlss5/LICENSE.txt?ref=$branch" *> $null
 if ($LASTEXITCODE -ne 0) { throw "The source of 3.3 is not on GitHub yet ($branch). Nothing was put online." }
 & $gh release view $tag --repo $repo *> $null
 if ($LASTEXITCODE -eq 0) {
-    Write-Host 'Uploading to the release page of 3.3...'
+    Write-Host 'Replacing the files on the release page of 3.3. This is about 1.3 GB and takes a while...'
     & $gh release upload $tag $files --clobber --repo $repo
     if ($LASTEXITCODE -ne 0) { throw 'The upload failed.' }
     & $gh release edit $tag --repo $repo --notes-file $notes
