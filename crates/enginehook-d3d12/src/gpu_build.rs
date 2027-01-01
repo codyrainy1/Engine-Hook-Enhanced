@@ -209,7 +209,7 @@ pub fn card() -> &'static Card {
 /// The name of this fork's release, and what `--version` says: that and what it
 /// stands on, whose number the crates keep.
 pub const RELEASE: &str = "Enhanced 3.3";
-pub const BUILD: &str = concat!("Enhanced 3.3, zips of 31 December evening (on EngineHook ", env!("CARGO_PKG_VERSION"), ")");
+pub const BUILD: &str = concat!("Enhanced 3.3, lighting test of 31 December night (on EngineHook ", env!("CARGO_PKG_VERSION"), ")");
 
 /// The name the translated shaders of this kind of card are kept under. On
 /// NVIDIA's it is the one our builds of 3.2 had there: their shaders are to the

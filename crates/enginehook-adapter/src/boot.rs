@@ -78,7 +78,7 @@ pub fn install_memory(image_base: usize, observed: &ImageIdentity) -> Result<(),
         ]
     });
     enginehook_d3d12::machine::memory::memory_watch::name_room(|| {
-        let lines: Vec<String> = [crate::cpu_heaps::room::line(), crate::title_capacity::pools::line(), crate::title_capacity::given_back::line()].into_iter().flatten().collect();
+        let lines: Vec<String> = [crate::cpu_heaps::room::line(), crate::title_capacity::pools::line(), crate::title_capacity::given_back::line(), crate::light_halves::line()].into_iter().flatten().collect();
         (!lines.is_empty()).then(|| lines.join("; "))
     });
     enginehook_d3d12::machine::memory::ray_tracing_memory::name_waiting(crate::bvh_memory::waiting);
@@ -178,6 +178,9 @@ pub fn install(image_base: usize, observed: &ImageIdentity, game_data: &std::pat
     crate::texture::install(image_base, observed)?;
     crate::depth_copy::install(image_base, observed)?;
     crate::descriptors::install(image_base, observed)?;
+    // Off unless the player asks for it; where a place differs the title keeps its own way.
+    // SAFETY: the title's image, of which nothing runs yet.
+    unsafe { crate::light_halves::install(image_base, &observed.blake3, settings.max_ray_tracing) };
     crate::title_capacity::install(image_base, observed)?;
     crate::title_pools::install(image_base, observed)?;
     enginehook_d3d12::machine::memory::memory_watch::name_counted(crate::title_pools::marks::sample, crate::title_pools::marks::line);

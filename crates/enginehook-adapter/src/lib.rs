@@ -60,6 +60,8 @@ pub mod early_submit;
 pub mod occlusion_raster;
 pub mod recorder_priority;
 pub mod first_list;
+#[cfg(windows)]
+pub mod light_halves;
 pub mod group_ahead;
 pub mod wide_clear;
 #[cfg(windows)]

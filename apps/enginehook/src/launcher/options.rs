@@ -22,7 +22,7 @@ use enginehook_settings::wide::WideOutput;
 use enginehook_keys::bindings::{ACTIONS, About, Action, GAME_ACTIONS};
 
 use super::app::App;
-use super::pads::{CONTROLS, FULLSCREEN, INTRO, LOG, MOUSE_SPEED, PadOption, TEXTURES};
+use super::pads::{CONTROLS, FULLSCREEN, INTRO, LIGHT, LOG, MOUSE_SPEED, PadOption, TEXTURES};
 use super::page_prepare::processors;
 use super::words;
 
@@ -84,6 +84,7 @@ pub(super) fn groups(unsupported: bool) -> Vec<Group> {
     let mut game = set(&[Language, Subtitles, Field::FirstPerson, Field::FirstPersonFov, Field::ThirdPersonFov, Field::SpeedLimiter, PerfOverlay, Field::OverlayCorner, Field::CounterSize, OverlayScale, Field::InterfaceLanguage]);
     game.push(Item::SkipIntro);
     game.push(Item::Pad(&LOG));
+    game.push(Item::Pad(&LIGHT));
     let mut controls: Vec<Item> = CONTROLS.iter().map(Item::Pad).collect();
     controls.splice(0..0, set(&[Field::Rumble, Field::TriggerRumble]));
     let keys = |actions: &[About]| actions.iter().map(|a| Item::Key(a.action)).collect::<Vec<_>>();

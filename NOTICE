@@ -346,3 +346,15 @@ v2026.12.28.01 and v2026.12.30.01 (GPL-3.0-or-later):
     (present/shown.rs), custom resolutions in
     the launcher, one hotkey for the add-ons
     (vicehook/hotkeys.rs)                       EngineHook Revamped
+
+Taken into this copy on 2026-12-31 from Xiaohu 4.2.4 (larpxiaohu and contributors,
+GPL-3.0-or-later), a fork of VIctory:
+
+    the lighting's recording job in two halves
+    (enginehook-adapter/src/light_halves, with
+    its tests)                                  Xiaohu Native (engine/light_halves.rs).
+                                                It names as its own sources Hustler by
+                                                CoinTosser, by way of Vodka Continued:
+                                                brought in by Ibn_razzi, the cut moved and
+                                                its faults named by Sinkleberg; the job's
+                                                view and words by skuza, uttogg and iPixzl
